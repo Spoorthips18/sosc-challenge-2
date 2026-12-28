@@ -521,3 +521,66 @@ test('summary highlights must-fix items and themes', () => {
   assert.match(result.summary.plainSummary, /must-fix/i);
   assert.match(result.summary.plainSummary, /Start with/i);
 });
+
+test('optional suggestions are low priority and code comments stay separate from docs', () => {
+  const result = analyzeFeedback(
+    'You might consider renaming this variable for readability, but it is not required.\nAdding more comments would be nice to have.',
+  );
+  assert.equal(result.items.length, 2);
+
+  const [rename, comments] = result.items;
+  assert.equal(rename.category, 'code');
+  assert.equal(rename.priority, 'low');
+  assert.match(rename.title, /^Rename/i);
+
+  assert.equal(comments.category, 'code');
+  assert.equal(comments.priority, 'low');
+  assert.match(comments.title, /code comments/i);
+  assert.match(comments.explanation, /source code|inline/i);
+  assert.ok(!/README|documentation|docs page/i.test(comments.explanation));
+  assert.ok(comments.steps.some((step) => /source file|inline comments/i.test(step)));
+  assert.ok(!comments.steps.some((step) => /README|Markdown|docstring|docs page/i.test(step)));
+  assert.ok(comments.terms.some((term) => term.id === 'code-comment'));
+  assert.ok(!comments.terms.some((term) => term.id === 'docs'));
+});
+
+test('polite requests stay requests while informational questions get question-only guidance', () => {
+  const result = analyzeFeedback(
+    'Could you add error handling for the API request?\nShould we add a unit test for the empty-input edge case?\nWould it be possible to rename `data` to `userData`?\nWhy is this function making a database query inside the loop?',
+  );
+  assert.equal(result.items.length, 4);
+  assert.deepEqual(
+    result.items.map((item) => item.category),
+    ['code', 'testing', 'code', 'question'],
+  );
+
+  const [handling, test, rename, question] = result.items;
+  assert.equal(handling.priority, 'medium');
+  assert.match(handling.title, /error handling/i);
+  assert.match(test.title, /test/i);
+  assert.ok(test.steps.some((step) => /npm test|pytest/i.test(step)));
+  assert.match(rename.title, /^Rename `data` to `userData`/i);
+
+  assert.equal(question.priority, 'medium');
+  assert.match(question.title, /^Why is this function/i);
+  assert.match(question.explanation, /asking a question/i);
+  assert.equal(question.steps.length, 2);
+  assert.ok(!question.steps.some((step) => /one query or batch|fetch all|reuse them inside the loop/i.test(step)));
+  assert.ok(!/one request per item|batched/i.test(question.explanation));
+});
+
+test('paraphrased modality keeps mandatory work urgent without upgrading optional suggestions', () => {
+  const result = analyzeFeedback(
+    "It isn't required, but adding tests would be nice to have.\nFix the crash before merging.\nThis is not optional; update the README.",
+  );
+  assert.equal(result.items.length, 3);
+  assert.deepEqual(
+    result.items.map((item) => item.priority),
+    ['low', 'high', 'high'],
+  );
+
+  assert.equal(result.items[0].category, 'testing');
+  assert.match(result.items[1].title, /crash/i);
+  assert.equal(result.items[2].category, 'docs');
+  assert.match(result.items[2].title, /documentation|README/i);
+});

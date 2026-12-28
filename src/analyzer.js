@@ -254,6 +254,14 @@ export const GLOSSARY = [
     howTo: 'Add a comment block under the function definition describing purpose, arguments, and return value.',
   },
   {
+    id: 'code-comment',
+    term: 'code comment',
+    match:
+      /\b(?:code|inline|source|line)\s+comments?\b|\bcomments?\s+(?:in|inside|on|for)\b[^.!?]{0,30}\b(?:code|function|method|class|variable|line|logic|implementation)\b|\b(?:add|adding|write|writing|include|including|need|needs|missing|more|some)\s+(?:more\s+|some\s+|a few\s+)?comments?\b/i,
+    meaning: 'A short note written directly in the source file beside the code, explaining what a piece of logic does or why it is written that way.',
+    howTo: 'Add a brief comment next to the relevant function, branch, or line, and keep it in sync when the code changes.',
+  },
+  {
     id: 'docs',
     term: 'README / docs',
     match: /\bREADME(?:\.md)?\b|\bdocs?\b|\bdocumentation\b/i,
@@ -702,6 +710,19 @@ const TOPIC_GUIDE = [
       'Have the presentation layer call the new function and display its result, then add a test for the logic without rendering the UI.',
     ],
   },
+  {
+    id: 'code-comment',
+    match:
+      /\b(?:code|inline|source|line)\s+comments?\b|\bcomments?\s+(?:in|inside|on|for)\b[^.!?]{0,30}\b(?:code|function|method|class|variable|line|logic|implementation)\b|\b(?:add|adding|write|writing|include|including|need|needs|missing|more|some)\s+(?:more\s+|some\s+|a few\s+)?comments?\b/i,
+    title: 'add or update code comments',
+    explanation:
+      'The reviewer wants short comments in the source code so the next reader can understand what this part does and why. Add them beside the relevant logic in the code file.',
+    steps: [
+      'Open the code file and find the function, branch, or line the reviewer wants clarified.',
+      'Add short inline comments beside the relevant logic that explain why it works this way, and update any existing comment that is now out of date.',
+      'Run the tests or linter, then check that each comment still matches the code around it.',
+    ],
+  },
 ];
 
 const TOPICS_BY_ID = Object.fromEntries(TOPIC_GUIDE.map((topic) => [topic.id, topic]));
@@ -715,7 +736,13 @@ const SUPPRESS_TERMS = {
 };
 
 const REQUEST_RE =
-  /\b(please|pls|kindly|could you|can you|would you|will you|need to|needs to|must|should|make sure|ensure|consider|let['’]?s|i(?:['’]d| would)? (?:suggest|recommend|prefer)|we (?:prefer|require|need|would like)|required|request(?:ed|ing)? changes?|nit|todo|fixme|don['’]?t|avoid|would be (?:great|nice|better|helpful)|it would be (?:great|nice|good|better))\b/i;
+  /\b(please|pls|kindly|could you|can you|would you|will you|need to|needs to|must|should|make sure|ensure|consider|let['’]?s|i(?:['’]d| would)? (?:suggest|recommend|prefer)|we (?:prefer|require|need|would like)|required|not optional|request(?:ed|ing)? changes?|nit|todo|fixme|don['’]?t|avoid|would be (?:great|nice|better|helpful)|it would be (?:great|nice|good|better)|would it be possible to|is it possible to|(?:could|can|would|should|might) we|would you mind|do you mind|any chance)\b/i;
+
+const REQUEST_QUESTION_RE =
+  /^(?:(?:could|can|would|will|should|might)\s+(?:you|we)\b|(?:do|did)\s+you\s+(?:think\s+(?:we|i)\s+(?:should|could|need to|have to)|(?:want|need)\s+(?:me|us)\s+to)\b|would it be possible to\b|is it possible to\b|would you mind\b|do you mind\b|any chance\b)/i;
+
+const EXPLANATION_QUESTION_RE =
+  /^(?:(?:(?:could|can|would|will)\s+you\s+)?(?:please\s+)?(?:explain|clarify|describe|walk me through|help me understand)\b|(?:why|how|what|where|when|which|who)\b)/i;
 
 const IMPERATIVE_RE =
   /^(?:also[,\s]+|and[,\s]+|then[,\s]+|finally[,\s]+)?(add|remove|delete|rename|replace|update|change|fix|move|use|run|rebase|squash|revert|amend|split|separate|extract|simplify|reduce|increase|document|explain|clarify|link|reference|reformat|format|clean|refactor|write|include|exclude|mark|check|verify|resolve|push|pull|fetch|merge|tag|bump|handle|answer|reply|address|apply|follow|ensure|make|avoid|consider|try|drop|keep|cover|rephrase|reword|shorten|expand|correct|adjust|test|validate|introduce|investigate|commit|stage|unstage)\b/i;
@@ -748,7 +775,7 @@ const MODAL_PROHIBITION_RE =
   /(?:\b(?:should|must|may|can)\s+(?:not|never)\b|\bcannot\b|\bcan['’]?t\b)\s*(?:be\s+)?(?:rebas(?:e|ed|ing)|squash(?:ed|ing)?|force[- ]?push(?:ed|ing)?|amend(?:ed|ing)?|rewrit(?:e|ten|ing)|reset|cherry[- ]?pick(?:ked|ing)?)\b/i;
 
 const QUESTION_START_RE =
-  /^(?:why|how|what|where|when|which|who|did you|do you|does |is |are |should we|can you explain|could you explain|what['’]s)\b/i;
+  /^(?:why|how|what|where|when|which|who|did you|do you|does |is |are |can you explain|could you explain|what['’]s)\b/i;
 
 const CODE_TOKEN_RE = /`([^`\n]+)`/g;
 const COMMAND_RE =
@@ -889,7 +916,12 @@ function stripPoliteness(segment) {
     text = text
       .replace(/^(?:please|pls|kindly)\s+/i, '')
       .replace(/^(?:could|can|would|will)\s+you\s+(?:please\s+|kindly\s+)?/i, '')
-      .replace(/^would you mind\s+/i, '')
+      .replace(/^(?:would it be possible|is it possible)\s+to\s+/i, '')
+      .replace(/^(?:would|do)\s+you\s+mind\s+(?:if\s+)?/i, '')
+      .replace(/^any chance\s+(?:you\s+(?:could|can|would)|we\s+(?:could|can|might)|of)\s+/i, '')
+      .replace(/^(?:could|can|would|should|might|may)\s+we\s+(?:please\s+)?/i, '')
+      .replace(/^(?:you\s+)?(?:might|may)\s+(?:want\s+to\s+)?consider\s+renaming\b/i, 'rename')
+      .replace(/^(?:you\s+)?(?:might|may)\s+(?:want\s+to\s+)?consider\s+/i, '')
       .replace(/^(?:don['’]?t|do not|never)\s+forget\s+(?:to\s+)?/i, '')
       .replace(/^(?:i think\s+)?(?:you\s+(?:should|need to|must|can|could)|we\s+(?:need you to|would like you to))\s+/i, '')
       .replace(/^it would be (?:great|nice|good|better|helpful) if you (?:could|would)\s+/i, '')
@@ -1065,7 +1097,9 @@ function extractFiles(text) {
   return [...files];
 }
 
-function detectQuestion(text, core, requestSignal) {
+function detectQuestion(text, core, requestSignal, requestQuestion, explanationQuestion) {
+  if (requestQuestion) return false;
+  if (explanationQuestion) return true;
   if (QUESTION_START_RE.test(core) && /\?/.test(text)) return true;
   if (/^(?:can|could) you explain\b/i.test(core)) return true;
   if (/^(?:why|how|what|where|when|which|who)\b/i.test(core)) return true;
@@ -1073,7 +1107,8 @@ function detectQuestion(text, core, requestSignal) {
   return false;
 }
 
-function isStrongQuestion(core) {
+function isStrongQuestion(core, requestQuestion) {
+  if (requestQuestion) return false;
   return (
     QUESTION_START_RE.test(core) ||
     /^(?:can|could) you explain\b/i.test(core) ||
@@ -1086,12 +1121,18 @@ function detectIntents(rawText, core, discourse = null) {
   const scanRaw = conditional && discourse.actionText ? discourse.actionText : rawText;
   const text = scanRaw.replace(/`[^`\n]*[/\\][^`\n]*`/g, ' ');
   const scanCore = conditional && discourse.actionText ? stripPoliteness(discourse.actionText) : core;
-  const requestSignal = REQUEST_RE.test(text);
-  const imperatives = IMPERATIVE_RE.test(scanCore);
-  const question = detectQuestion(text, scanCore, requestSignal);
+  const explanationQuestion = EXPLANATION_QUESTION_RE.test(scanCore);
+  const requestQuestion = !explanationQuestion && REQUEST_QUESTION_RE.test(scanCore);
+  const questionByLead =
+    !requestQuestion &&
+    (explanationQuestion || (QUESTION_START_RE.test(scanCore) && /\?/.test(text)));
+  const requestSignal = !questionByLead && (REQUEST_RE.test(text) || requestQuestion);
+  const imperatives = !explanationQuestion && IMPERATIVE_RE.test(scanCore);
+  const question = detectQuestion(text, scanCore, requestSignal, requestQuestion, explanationQuestion);
+  const questionOnly = question && !requestQuestion && !conditional;
   const problem = PROBLEM_RE.test(text);
   const defects = DEFECT_GUIDE.filter((defect) => defect.match.test(text)).map((defect) => defect.id);
-  const topics = TOPIC_GUIDE.filter((topic) => topic.match.test(text)).map((topic) => topic.id);
+  let topics = TOPIC_GUIDE.filter((topic) => topic.match.test(text)).map((topic) => topic.id);
 
   const rebase = /\brebas(?:e|es|ed|ing)\b/i.test(text);
   const squash = /\bsquash(?:ed|es|ing)?\b/i.test(text);
@@ -1141,9 +1182,15 @@ function detectIntents(rawText, core, discourse = null) {
       /\bmissing\s+(?:unit\s+)?tests?\b|\bregression case\b|\bedge case\b/i.test(text));
 
   const docs =
-    /\bREADME(?:\.md)?\b|\bdocs?\b|\bdocumentation\b|\bdocstrings?\b|\bchangelog\b|\bchange log\b|\bcontributing\b|\bcomments?\b/i.test(
+    /\bREADME(?:\.md)?\b|\bdocs?\b|\bdocumentation\b|\bdocstrings?\b|\bchangelog\b|\bchange log\b|\bcontributing\b/i.test(
       text,
     );
+
+  const codeComments =
+    /\b(?:code|inline|source|line)\s+comments?\b|\bcomments?\s+(?:in|inside|on|for)\b[^.!?]{0,30}\b(?:code|function|method|class|variable|line|logic|implementation)\b|\b(?:add|adding|write|writing|include|including|need|needs|missing|more|some)\s+(?:more\s+|some\s+|a few\s+)?comments?\b/i.test(
+      text,
+    );
+  if (codeComments) topics = topics.filter((id) => id !== 'code-comment');
 
   const dco = /\bDCO\b|\bsign[- ]?off(?:ed)?\b|\bSigned-off-by\b/i.test(text);
   const cla = /\bCLA\b|\bContributor License Agreement\b/i.test(text);
@@ -1170,6 +1217,7 @@ function detectIntents(rawText, core, discourse = null) {
     defects.length > 0 ||
     topics.length > 0 ||
     explicitAction ||
+    codeComments ||
     dco ||
     cla ||
     prMeta ||
@@ -1177,9 +1225,12 @@ function detectIntents(rawText, core, discourse = null) {
 
   return {
     requestSignal,
+    requestQuestion,
+    explanationQuestion,
     imperatives,
     question,
-    questionLead: question && isStrongQuestion(scanCore),
+    questionOnly,
+    questionLead: question && isStrongQuestion(scanCore, requestQuestion),
     conditional,
     conditionKind: discourse?.kind || null,
     conditionText: discourse?.conditionText || '',
@@ -1204,6 +1255,7 @@ function detectIntents(rawText, core, discourse = null) {
     testCoverage,
     testAdd,
     docs,
+    codeComments,
     dco,
     cla,
     prMeta,
@@ -1235,6 +1287,7 @@ function isPraiseOnly(text, intents) {
     intents.lint ||
     intents.tests ||
     intents.docs ||
+    intents.codeComments ||
     (intents.defects && intents.defects.length > 0) ||
     (intents.topics && intents.topics.length > 0)
   );
@@ -1283,6 +1336,7 @@ function buildIntentTitleParts(intents) {
     else parts.push('add or update tests');
   }
   if (intents.docs) parts.push('update the documentation');
+  if (intents.codeComments) parts.push('add or update code comments');
   if (intents.dco) parts.push('add the required DCO sign-off');
   if (intents.cla) parts.push('sign the CLA');
   if (intents.prMeta) parts.push('tidy up the pull request details');
@@ -1312,6 +1366,7 @@ function buildTitle(core, intents, fallback) {
     intents.lint ||
     intents.tests ||
     intents.docs ||
+    intents.codeComments ||
     intents.dco ||
     intents.cla ||
     intents.prMeta ||
@@ -1323,6 +1378,10 @@ function buildTitle(core, intents, fallback) {
       .replace(/^(?:also|and|then|finally)\b[,:\s]*/i, '')
       .replace(/[\s.!?;:,]+$/g, ''),
   );
+
+  if (intents.questionOnly && cleanCore) {
+    return truncateTitle(/\?\s*$/.test(cleanCore) ? cleanCore : `${cleanCore}?`);
+  }
 
   if (intents.conditional && cleanCore) {
     return truncateTitle(cleanCore);
@@ -1352,6 +1411,7 @@ function buildTitle(core, intents, fallback) {
 }
 
 function chooseCategory(intents) {
+  if (intents.questionOnly) return 'question';
   if (
     intents.rebase ||
     intents.squash ||
@@ -1386,6 +1446,7 @@ function chooseCategory(intents) {
   if (intents.dco || intents.cla || intents.prMeta) return 'process';
   if (intents.defects && intents.defects.includes('typo')) return 'docs';
   if (intents.docs) return 'docs';
+  if (intents.codeComments) return 'code';
   if (intents.questionLead) return 'question';
   if (intents.question && !intents.requestSignal && !intents.imperatives) return 'question';
   if (intents.defects && intents.defects.length) return 'code';
@@ -1395,17 +1456,39 @@ function chooseCategory(intents) {
 }
 
 function choosePriority(text, intents) {
+  if (intents.questionOnly) return 'medium';
+
+  const beforeMergeSuffix = String.raw`\b(?:\s+before\s+(?:we\s+)?(?:can\s+)?merg(?:e|ing))?`;
+  const highScan = String(text ?? '')
+    .replace(new RegExp(String.raw`\b(?:not|never)\s+(?:a\s+)?(?:strictly\s+)?(?:required|necessary|needed|mandatory|blocking|a blocker|critical|urgent)\b${beforeMergeSuffix}`, 'gi'), ' ')
+    .replace(
+      new RegExp(
+        String.raw`\b(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t|is not|are not|was not|were not)\s+(?:strictly\s+)?(?:required|necessary|needed|mandatory|blocking|a blocker|critical|urgent)\b${beforeMergeSuffix}`,
+        'gi',
+      ),
+      ' ',
+    )
+    .replace(/\bno need (?:to|for)\b/gi, ' ')
+    .replace(/\b(?:don['’]?t|do not|doesn['’]?t|does not)\s+have to\b/gi, ' ');
+
+  const mandatoryOverride = /\b(?:not|never)\s+optional\b|\banything but optional\b/i.test(text);
   if (
-    /\b(blocker|blocking|must|required|request(?:ed|ing)? changes?|security|vulnerab\w*|data loss|critical|does not work|not working)\b/i.test(
-      text,
+    mandatoryOverride ||
+    /\b(blocker|blocking|must|mandatory|required|request(?:ed|ing)? changes?|security|vulnerab\w*|data loss|critical|does not work|not working|merge[- ]?gating|merge blocker)\b/i.test(
+      highScan,
     ) ||
+    /\bbefore\s+(?:we\s+)?(?:can\s+)?merg(?:e|ing)\b/i.test(highScan) ||
     (!intents.conditional && (intents.testFailing || intents.ci)) ||
     (intents.defects || []).some((id) => DEFECTS_BY_ID[id]?.severity === 'high') ||
     (intents.conflict && (intents.rebase || /merge conflict/i.test(text)))
   ) {
     return 'high';
   }
-  if (/\b(nit|nitpick|optional|non[- ]?blocking|minor|if possible|when you have time|take it or leave it|not a big deal)\b/i.test(text)) {
+  if (
+    /\b(nit|nitpick|optional|non[- ]?blocking|not blocking|not a blocker|not required|not necessary|not needed|no need|minor|if possible|when you have time|take it or leave it|not a big deal|nice to have|would be (?:great|nice|good|helpful)|might (?:consider|want to)|may (?:consider|want to)|you might|you may|feel free|could possibly|(?:isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t)\s+(?:strictly\s+)?(?:required|necessary|needed|mandatory|blocking|a blocker|critical|urgent))\b/i.test(
+      text,
+    )
+  ) {
     return 'low';
   }
   return 'medium';
@@ -1414,6 +1497,10 @@ function choosePriority(text, intents) {
 function buildExplanation(core, intents, text = '') {
   const parts = [];
   const base = stripTrailingPunctuation(core);
+
+  if (intents.questionOnly) {
+    return 'The reviewer is asking a question about your change rather than requesting an edit. Reply with a short explanation that answers what they asked.';
+  }
 
   if (intents.conditional) {
     const condition = intents.conditionPhrase || 'the stated condition';
@@ -1502,6 +1589,11 @@ function buildExplanation(core, intents, text = '') {
       'The reviewer wants the documentation to match your code. Update the README, docstring, or changelog they mentioned so future readers are not misled.',
     );
   }
+  if (intents.codeComments) {
+    parts.push(
+      'The reviewer wants short comments in the source code so the next reader can understand what this part does and why. Add them beside the relevant logic in the code file.',
+    );
+  }
   if (intents.dco) {
     parts.push(
       'This project requires a DCO sign-off on every commit. It is a `Signed-off-by` line saying you wrote the code and may share it.',
@@ -1557,6 +1649,13 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     ? files.map((file) => `\`${file}\``).join(', ')
     : 'the file(s) mentioned in the comment';
   const renameMatch = text.match(/rename\s+`?([\w./-]+)`?\s+to\s+`?([\w./-]+)`?/i);
+
+  if (intents.questionOnly) {
+    return [
+      'Reply directly in the comment thread with a short, friendly explanation that answers the question.',
+      'Point to the relevant code or reasoning, and only make a code change if the reviewer follows up by asking for one.',
+    ];
+  }
 
   if (intents.conditional) {
     const condition = intents.conditionPhrase || 'the stated condition';
@@ -1677,9 +1776,17 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
 
   if (intents.docs) {
     steps.push(
-      `Open the documentation mentioned (${/\bREADME\b/i.test(text) ? 'the README' : /\bchangelog\b|\bchange log\b/i.test(text) ? 'the changelog' : 'the docstring, comment, or docs page'}).`,
+      `Open the documentation mentioned (${/\bREADME\b/i.test(text) ? 'the README' : /\bchangelog\b|\bchange log\b/i.test(text) ? 'the changelog' : 'the docstring or docs page'}).`,
       'Update it to describe what your code actually does now, using the same tone and format as the surrounding text.',
       'Preview the Markdown or rendered docs to check headings, links, and code examples.',
+    );
+  }
+
+  if (intents.codeComments) {
+    steps.push(
+      'Open the source file and find the function, branch, or line the reviewer wants clarified.',
+      'Add short inline comments beside the relevant logic that explain why it works this way, and update any existing comment that is now out of date.',
+      'Run the tests or linter, then check that each comment still matches the code around it.',
     );
   }
 
@@ -1741,6 +1848,7 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     intents.ci ||
     intents.lint ||
     intents.docs ||
+    intents.codeComments ||
     intents.dco ||
     intents.cla ||
     intents.prMeta ||
@@ -1787,6 +1895,7 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
 }
 
 function needsPush(intents) {
+  if (intents.questionOnly) return false;
   return Boolean(
     intents.rebase ||
       intents.squash ||
@@ -1801,6 +1910,7 @@ function needsPush(intents) {
       intents.ci ||
       intents.lint ||
       intents.docs ||
+      intents.codeComments ||
       intents.dco ||
       intents.codeVerbs ||
       intents.problem ||
@@ -1813,6 +1923,7 @@ function needsPush(intents) {
 }
 
 function addFinalPushStep(steps, intents, context = {}) {
+  if (intents.questionOnly) return steps;
   if (intents.pushRequest || context.hasExplicitPush || context.forbidsPush) return steps;
   const modifying =
     intents.rebase ||
@@ -1827,6 +1938,7 @@ function addFinalPushStep(steps, intents, context = {}) {
     intents.ci ||
     intents.lint ||
     intents.docs ||
+    intents.codeComments ||
     intents.dco ||
     intents.conditional ||
     (intents.defects && intents.defects.length > 0) ||
@@ -1899,6 +2011,7 @@ function hasNonRewriteSpecificIntent(intents) {
       intents.lint ||
       intents.tests ||
       intents.docs ||
+      intents.codeComments ||
       intents.dco ||
       intents.cla ||
       intents.prMeta ||
