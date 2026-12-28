@@ -335,6 +335,69 @@ test('advanced defect terminology has glossary coverage and specific next steps'
   });
 });
 
+test('code-quality tasks get plain explanations, specific steps, and glossary terms', () => {
+  const result = analyzeFeedback(
+    'Remove unused imports from src/app.js.\nReplace hardcoded values with named constants.\nAdd input validation for the request payload.',
+  );
+  assert.equal(result.items.length, 3);
+
+  const [imports, constants, validation] = result.items;
+
+  assert.match(imports.title, /unused imports/i);
+  assert.match(imports.explanation, /nothing here uses it anymore/i);
+  assert.ok(!/focused edit|Make the requested change/i.test(imports.explanation));
+  assert.ok(imports.steps.some((step) => /delete the import/i.test(step)));
+  assert.ok(imports.terms.some((term) => term.id === 'unused-import'));
+  assert.ok(result.glossary.some((entry) => entry.id === 'unused-import'));
+
+  assert.match(constants.title, /hardcoded values with named constants/i);
+  assert.match(constants.explanation, /written directly into the code|named place/i);
+  assert.ok(!/focused edit|Make the requested change/i.test(constants.explanation));
+  assert.ok(constants.steps.some((step) => /clearly named constant/i.test(step)));
+  assert.ok(constants.terms.some((term) => term.id === 'hardcoded-values'));
+  assert.ok(constants.terms.some((term) => term.id === 'named-constants'));
+  assert.ok(result.glossary.some((entry) => entry.id === 'hardcoded-values'));
+  assert.ok(result.glossary.some((entry) => entry.id === 'named-constants'));
+
+  assert.match(validation.title, /input validation/i);
+  assert.match(validation.explanation, /missing, the wrong type, or out of range/i);
+  assert.ok(!/focused edit|Make the requested change/i.test(validation.explanation));
+  assert.ok(validation.steps.some((step) => /reject invalid input|clear message/i.test(step)));
+  assert.ok(validation.terms.some((term) => term.id === 'input-validation'));
+  assert.ok(result.glossary.some((entry) => entry.id === 'input-validation'));
+});
+
+test('business logic separation stays actionable when combined with an idempotency request', () => {
+  const result = analyzeFeedback(
+    'The request handler is not idempotent and the business logic is mixed with the presentation layer; separate them.',
+  );
+  assert.equal(result.items.length, 1);
+  const item = result.items[0];
+
+  assert.match(item.title, /retries/i);
+  assert.match(item.title, /separate logic from presentation/i);
+  assert.match(item.explanation, /twice|once/i);
+  assert.match(item.explanation, /business logic|presentation layer/i);
+  assert.ok(item.steps.some((step) => /unique key|flag|upsert/i.test(step)));
+  assert.ok(item.steps.some((step) => /separate function, service, or module/i.test(step)));
+  assert.ok(item.terms.some((term) => term.id === 'idempotent'));
+  assert.ok(item.terms.some((term) => term.id === 'business-logic'));
+});
+
+test('loop query feedback maps to N+1 guidance without requiring the literal term', () => {
+  const result = analyzeFeedback('Avoid unnecessary database queries inside the loop.');
+  assert.equal(result.items.length, 1);
+  const item = result.items[0];
+
+  assert.ok(!item.constraint);
+  assert.equal(item.category, 'code');
+  assert.match(item.explanation, /one request per item|fetching everything in one go/i);
+  assert.ok(!/focused edit|Make the requested change/i.test(item.explanation));
+  assert.ok(item.steps.some((step) => /one query or batch/i.test(step)));
+  assert.ok(item.terms.some((term) => term.id === 'n-plus-one'));
+  assert.ok(result.glossary.some((entry) => entry.id === 'n-plus-one'));
+});
+
 test('summary highlights must-fix items and themes', () => {
   const result = analyzeFeedback(GIT_SAMPLE);
   assert.equal(result.summary.total, 4);

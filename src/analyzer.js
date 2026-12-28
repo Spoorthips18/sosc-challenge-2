@@ -277,7 +277,7 @@ export const GLOSSARY = [
   {
     id: 'dead-code',
     term: 'dead code',
-    match: /\bdead code\b|\bunused (?:code|variable|import|function|parameter)\b/i,
+    match: /\bdead code\b|\bunused (?:code|variables?|functions?|parameters?)\b/i,
     meaning: 'Code that is never used or reached. It makes the project harder to understand.',
     howTo: 'Delete the unused code, then run tests and lint to make sure nothing breaks.',
   },
@@ -428,7 +428,8 @@ export const GLOSSARY = [
   {
     id: 'n-plus-one',
     term: 'N+1 query',
-    match: /\bN\s*\+\s*1\b/i,
+    match:
+      /\bN\s*\+\s*1\b|\bquer(?:y|ies|ying)\b[^.!?]{0,70}\b(?:loop|iterations?|each item|per item|row by row)\b|\b(?:loop|iterations?|each item|per item|row by row)\b[^.!?]{0,70}\bquer(?:y|ies|ying)\b/i,
     meaning: 'A performance problem where code makes one database or API request per item in a list instead of one request for the whole list.',
     howTo: 'Fetch all the needed items in one query or batch, then look them up in memory while looping.',
   },
@@ -445,6 +446,44 @@ export const GLOSSARY = [
     match: /\bside[- ]effects?\b|\bmutat(?:e|es|ed|ing|ion)\b/i,
     meaning: 'A change a function makes outside its return value, such as editing an argument, global state, a file, or a network service.',
     howTo: 'Keep changes local where possible, or make the side effect explicit in the function name and tests.',
+  },
+  {
+    id: 'unused-import',
+    term: 'unused import',
+    match: /\bunused imports?\b|\bunused (?:import )?statements?\b/i,
+    meaning: 'An import that brings another file or package into the code even though nothing in that file uses it anymore.',
+    howTo: 'Delete the unused import line, then run the tests or linter to confirm nothing still needs it.',
+  },
+  {
+    id: 'hardcoded-values',
+    term: 'hardcoded value',
+    match:
+      /\bhard[- ]?cod(?:e|ed|ing)\b[^.!?]{0,30}\b(?:values?|strings?|numbers?|urls?|paths?|credentials?|secrets?|names?)\b|\bhard[- ]?cod(?:e|ed|ing)\b|\bmagic (?:numbers?|values?|strings?)\b/i,
+    meaning: 'A value written directly into the code instead of being stored in one clearly named place.',
+    howTo: 'Move the value into a named constant or configuration entry and use that name everywhere the value is needed.',
+  },
+  {
+    id: 'named-constants',
+    term: 'named constant',
+    match: /\bnamed constants?\b|\bextract(?:ed|ing)?\b[^.!?]{0,40}\bconstants?\b/i,
+    meaning: 'A variable with a clear name that stores a fixed value, such as `MAX_RETRIES = 3`, so the purpose is obvious and the value is easy to change.',
+    howTo: 'Create a descriptive constant near the top of the file or in the project constants file, then replace the repeated value with its name.',
+  },
+  {
+    id: 'input-validation',
+    term: 'input validation',
+    match:
+      /\binput validation\b|\bvalidation\b|\bvalidate (?:the |all |every )?(?:user )?(?:input|inputs|data|request|requests|payload|parameters?|arguments?|form|fields?|values?)\b|\bsaniti[sz]e (?:the )?(?:input|inputs|data|user input)\b/i,
+    meaning: 'Checking data that comes from outside the program before using it, so missing, malformed, or out-of-range values are rejected safely.',
+    howTo: 'Check required fields, types, ranges, and formats at the boundary, then return a clear error when the input is invalid.',
+  },
+  {
+    id: 'business-logic',
+    term: 'business logic / presentation layer',
+    match:
+      /\bbusiness (?:logic|rules?)\b|\bpresentation (?:layer|logic)\b|\bseparation of concerns\b|\bseparate (?:the )?(?:ui|view|presentation)\b/i,
+    meaning: 'The rules that decide what the program should do, separate from the code that displays it or collects input.',
+    howTo: 'Move calculations, rules, and state decisions into a separate function or module, then let the UI call it and display the result.',
   },
 ];
 
@@ -569,7 +608,8 @@ const DEFECT_GUIDE = [
   },
   {
     id: 'n-plus-one',
-    match: /\bN\s*\+\s*1\b/i,
+    match:
+      /\bN\s*\+\s*1\b|\bquer(?:y|ies|ying)\b[^.!?]{0,70}\b(?:loop|iterations?|each item|per item|row by row)\b|\b(?:loop|iterations?|each item|per item|row by row)\b[^.!?]{0,70}\bquer(?:y|ies|ying)\b/i,
     severity: 'medium',
     title: 'Fetch the related items in one go',
     explanation:
@@ -610,6 +650,62 @@ const DEFECT_GUIDE = [
 
 const DEFECTS_BY_ID = Object.fromEntries(DEFECT_GUIDE.map((defect) => [defect.id, defect]));
 
+const TOPIC_GUIDE = [
+  {
+    id: 'unused-import',
+    match: /\bunused imports?\b|\bunused (?:import )?statements?\b/i,
+    title: 'remove the unused import',
+    explanation:
+      'An import brings another file or package into this code, but nothing here uses it anymore. The reviewer wants it removed so the file is easier to read and does not load code it does not need.',
+    steps: [
+      'Open the file and find the import the reviewer mentioned.',
+      'Check that no code in the file uses it, then delete the import line.',
+      'Run the tests or linter to confirm nothing breaks and the unused-import warning is gone.',
+    ],
+  },
+  {
+    id: 'hardcoded-values',
+    match:
+      /\bhard[- ]?cod(?:e|ed|ing)\b[^.!?]{0,30}\b(?:values?|strings?|numbers?|urls?|paths?|credentials?|secrets?|names?)\b|\bhard[- ]?cod(?:e|ed|ing)\b|\bmagic (?:numbers?|values?|strings?)\b|\bnamed constants?\b|\bextract(?:ed|ing)?\b[^.!?]{0,40}\bconstants?\b/i,
+    title: 'replace hardcoded values with named constants',
+    explanation:
+      'Some values are written directly into the code instead of being stored in clearly named constants. The reviewer wants those values moved into one named place so they are easier to read, reuse, and change safely.',
+    steps: [
+      'Find the hardcoded value the reviewer mentioned and every place it is used.',
+      'Create a clearly named constant near the top of the file or in the project constants file, with a name that explains its purpose.',
+      'Replace the hardcoded value everywhere it appears, then run the tests to confirm behavior is unchanged.',
+    ],
+  },
+  {
+    id: 'input-validation',
+    match:
+      /\binput validation\b|\bvalidation\b|\bvalidate (?:the |all |every )?(?:user )?(?:input|inputs|data|request|requests|payload|parameters?|arguments?|form|fields?|values?)\b|\bsaniti[sz]e (?:the )?(?:input|inputs|data|user input)\b/i,
+    title: 'add input validation',
+    explanation:
+      'Data from users, requests, or files can be missing, the wrong type, or out of range. The reviewer wants the code to check it before using it, so bad input produces a clear error instead of a crash or bad data.',
+    steps: [
+      'Find where the input enters the program, such as a request handler, form handler, function argument, or file reader.',
+      'Check required fields, types, ranges, and allowed formats before using the data, and reject invalid input with a clear message.',
+      'Add tests for valid input plus missing, wrong-type, and boundary cases.',
+    ],
+  },
+  {
+    id: 'business-logic',
+    match:
+      /\bbusiness (?:logic|rules?)\b|\bpresentation (?:layer|logic)\b|\bseparation of concerns\b|\bseparate (?:the )?(?:ui|view|presentation)\b/i,
+    title: 'separate logic from presentation',
+    explanation:
+      'The code that decides what to do (business logic) and the code that displays it (presentation layer) are mixed together. The reviewer wants the rules moved into their own function or module so the screen code only shows results and the logic can be tested without the UI.',
+    steps: [
+      'Identify the calculations, rules, or state decisions inside the UI or presentation code the reviewer mentioned.',
+      'Move that business logic into a separate function, service, or module that does not depend on how the data is displayed.',
+      'Have the presentation layer call the new function and display its result, then add a test for the logic without rendering the UI.',
+    ],
+  },
+];
+
+const TOPICS_BY_ID = Object.fromEntries(TOPIC_GUIDE.map((topic) => [topic.id, topic]));
+
 const SUPPRESS_TERMS = {
   push: ['force-push'],
   commit: ['commit-message', 'squash', 'conventional-commits'],
@@ -622,7 +718,7 @@ const REQUEST_RE =
   /\b(please|pls|kindly|could you|can you|would you|will you|need to|needs to|must|should|make sure|ensure|consider|let['’]?s|i(?:['’]d| would)? (?:suggest|recommend|prefer)|we (?:prefer|require|need|would like)|required|request(?:ed|ing)? changes?|nit|todo|fixme|don['’]?t|avoid|would be (?:great|nice|better|helpful)|it would be (?:great|nice|good|better))\b/i;
 
 const IMPERATIVE_RE =
-  /^(?:also[,\s]+|and[,\s]+|then[,\s]+|finally[,\s]+)?(add|remove|delete|rename|replace|update|change|fix|move|use|run|rebase|squash|revert|amend|split|extract|simplify|reduce|increase|document|explain|clarify|link|reference|reformat|format|clean|refactor|write|include|exclude|mark|check|verify|resolve|push|pull|fetch|merge|tag|bump|handle|answer|reply|address|apply|follow|ensure|make|avoid|consider|try|drop|keep|cover|rephrase|reword|shorten|expand|correct|adjust|test|commit|stage|unstage)\b/i;
+  /^(?:also[,\s]+|and[,\s]+|then[,\s]+|finally[,\s]+)?(add|remove|delete|rename|replace|update|change|fix|move|use|run|rebase|squash|revert|amend|split|separate|extract|simplify|reduce|increase|document|explain|clarify|link|reference|reformat|format|clean|refactor|write|include|exclude|mark|check|verify|resolve|push|pull|fetch|merge|tag|bump|handle|answer|reply|address|apply|follow|ensure|make|avoid|consider|try|drop|keep|cover|rephrase|reword|shorten|expand|correct|adjust|test|validate|introduce|commit|stage|unstage)\b/i;
 
 const PROBLEM_RE =
   /\b(fail(?:s|ed|ing)?|error|bug|broken|conflicts?|missing|wrong|incorrect|outdated|stale|typo|vulnerab\w*|leak\w*|crash\w*|doesn['’]?t work|won['’]?t|not working|confusing|unclear|hard to (?:read|understand|follow)|doesn['’]?t match|out of date|deprecated|unexpected|behind|typeerror|referenceerror|syntaxerror|stack trace|cannot (?:read|find|resolve|load|open|access|reproduce|import|compile|build|parse|connect)|throws? (?:an? )?(?:error|exception))\b/i;
@@ -932,6 +1028,7 @@ function detectIntents(rawText, core) {
   const question = detectQuestion(text, core, requestSignal);
   const problem = PROBLEM_RE.test(text);
   const defects = DEFECT_GUIDE.filter((defect) => defect.match.test(text)).map((defect) => defect.id);
+  const topics = TOPIC_GUIDE.filter((topic) => topic.match.test(text)).map((topic) => topic.id);
 
   const rebase = /\brebas(?:e|es|ed|ing)\b/i.test(text);
   const squash = /\bsquash(?:ed|es|ing)?\b/i.test(text);
@@ -995,7 +1092,7 @@ function detectIntents(rawText, core) {
     /\b(?:update|change|fix|reword|shorten|expand)\s+(?:the\s+)?(?:PR |pull request )?(?:title|description)\b/i.test(text);
 
   const codeVerbs =
-    /\b(?:rename|remove|delete|replace|move|extract|simplify|refactor|split|avoid|use|fix|handle|change|update|add|make|ensure|keep|drop|correct|adjust|reduce|increase|write|include|exclude|explain|clarify|link)\b/i.test(
+    /\b(?:rename|remove|delete|replace|move|extract|simplify|refactor|split|separate|avoid|use|fix|handle|change|update|add|make|ensure|keep|drop|correct|adjust|reduce|increase|write|include|exclude|explain|clarify|link|validate|introduce)\b/i.test(
       core,
     );
 
@@ -1008,6 +1105,7 @@ function detectIntents(rawText, core) {
     question ||
     problem ||
     defects.length > 0 ||
+    topics.length > 0 ||
     explicitAction ||
     dco ||
     cla ||
@@ -1043,6 +1141,7 @@ function detectIntents(rawText, core) {
     codeVerbs,
     explicitAction,
     defects,
+    topics,
     hasActionSignal,
   };
 }
@@ -1067,7 +1166,8 @@ function isPraiseOnly(text, intents) {
     intents.lint ||
     intents.tests ||
     intents.docs ||
-    (intents.defects && intents.defects.length > 0)
+    (intents.defects && intents.defects.length > 0) ||
+    (intents.topics && intents.topics.length > 0)
   );
 }
 
@@ -1121,6 +1221,10 @@ function buildIntentTitleParts(intents) {
     const guide = DEFECTS_BY_ID[id];
     if (guide) parts.push(lowerFirst(guide.title));
   });
+  (intents.topics || []).forEach((id) => {
+    const guide = TOPICS_BY_ID[id];
+    if (guide) parts.push(lowerFirst(guide.title));
+  });
   return parts;
 }
 
@@ -1142,7 +1246,8 @@ function buildTitle(core, intents, fallback) {
     intents.dco ||
     intents.cla ||
     intents.prMeta ||
-    (intents.defects && intents.defects.length > 0);
+    (intents.defects && intents.defects.length > 0) ||
+    (intents.topics && intents.topics.length > 0);
 
   const cleanCore = capitalize(
     core
@@ -1206,6 +1311,7 @@ function chooseCategory(intents) {
   if (intents.questionLead) return 'question';
   if (intents.question && !intents.requestSignal && !intents.imperatives) return 'question';
   if (intents.defects && intents.defects.length) return 'code';
+  if (intents.topics && intents.topics.length) return 'code';
   if (intents.codeVerbs || intents.problem || intents.imperatives || intents.requestSignal) return 'code';
   return 'general';
 }
@@ -1323,6 +1429,10 @@ function buildExplanation(core, intents, text = '') {
   }
   (intents.defects || []).forEach((id) => {
     const guide = DEFECTS_BY_ID[id];
+    if (guide) parts.push(guide.explanation);
+  });
+  (intents.topics || []).forEach((id) => {
+    const guide = TOPICS_BY_ID[id];
     if (guide) parts.push(guide.explanation);
   });
   if (intents.question) {
@@ -1503,6 +1613,11 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     if (guide) steps.push(...guide.steps);
   });
 
+  (intents.topics || []).forEach((id) => {
+    const guide = TOPICS_BY_ID[id];
+    if (guide) steps.push(...guide.steps);
+  });
+
   const codeSpecific =
     intents.rebase ||
     intents.squash ||
@@ -1521,7 +1636,8 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     intents.prMeta ||
     intents.tests ||
     intents.question ||
-    (intents.defects && intents.defects.length > 0);
+    (intents.defects && intents.defects.length > 0) ||
+    (intents.topics && intents.topics.length > 0);
 
   if (intents.forcePush && !intents.rebase && !intents.squash && !intents.amend) {
     steps.push('Send the rewritten branch to GitHub safely: `git push --force-with-lease`.');
@@ -1579,7 +1695,8 @@ function needsPush(intents) {
       intents.problem ||
       intents.imperatives ||
       intents.requestSignal ||
-      (intents.defects && intents.defects.length > 0),
+      (intents.defects && intents.defects.length > 0) ||
+      (intents.topics && intents.topics.length > 0),
   );
 }
 
@@ -1599,7 +1716,8 @@ function addFinalPushStep(steps, intents, context = {}) {
     intents.lint ||
     intents.docs ||
     intents.dco ||
-    (intents.defects && intents.defects.length > 0);
+    (intents.defects && intents.defects.length > 0) ||
+    (intents.topics && intents.topics.length > 0);
   if (intents.question && !modifying) return steps;
   if (!needsPush(intents)) return steps;
   if (intents.cla && !modifying) return steps;
