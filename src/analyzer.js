@@ -353,7 +353,262 @@ export const GLOSSARY = [
     meaning: 'Labels that say what type of value a function expects and returns, such as `str` or `int`.',
     howTo: 'Add annotations to the function signature, e.g. `def greet(name: str) -> str:`.',
   },
+  {
+    id: 'typo',
+    term: 'typo',
+    match: /\btypos?\b|\bmisspell(?:ed|ing|s)?\b|\bspelling (?:error|mistake)\b/i,
+    meaning: 'A small spelling or writing mistake in text, a comment, or a name.',
+    howTo: 'Find the word the reviewer mentioned, replace it with the correct spelling, and check the rest of the file for the same mistake.',
+  },
+  {
+    id: 'race-condition',
+    term: 'race condition',
+    match:
+      /\b(?:data )?races?(?:\s+conditions?)?\b|\bthread[- ]?unsafe\b|\b(?:not|non[- ]?)atomic\b|\b(?:without (?:a )?lock(?:ing)?|no locking)\b|\bconcurren(?:t|cy) (?:access|mutation|writes?)\b/i,
+    meaning: 'A bug where two actions run at the same time and change the same data, so the result depends on which one finishes first.',
+    howTo: 'Protect the shared data with the project\'s locking or atomic mechanism, or run the operations one at a time.',
+  },
+  {
+    id: 'thread-safety',
+    term: 'thread-safe / locking',
+    match: /\bthread[- ]?safe(?:ty)?\b|\b(?:mutex|semaphore|atomic(?:ally)?)\b/i,
+    meaning: 'Code is thread-safe when several tasks can use it at the same time without corrupting shared data. Locks and atomic operations help enforce that.',
+    howTo: 'Use the project\'s lock or atomic API around the shared update, or keep the shared state inside one task.',
+  },
+  {
+    id: 'deadlock',
+    term: 'deadlock',
+    match: /\bdeadlocks?\b|\blivelocks?\b/i,
+    meaning: 'A situation where two or more tasks wait for each other forever, so none can continue.',
+    howTo: 'Make every task acquire shared resources in the same order, or add timeouts so a task can give up and retry.',
+  },
+  {
+    id: 'memory-leak',
+    term: 'memory leak',
+    match: /\bmemory leaks?\b|\bleak(?:s|ed|ing)? (?:memory|listeners?|handles?|resources?|references?)\b/i,
+    meaning: 'Memory that is no longer needed but is never released, so the program keeps using more as it runs.',
+    howTo: 'Find what still holds a reference (listeners, timers, subscriptions, caches) and remove or clean it up when done.',
+  },
+  {
+    id: 'idempotent',
+    term: 'idempotent',
+    match: /\bidempoten(?:t|cy)\b|\bnon[- ]?idempotent\b/i,
+    meaning: 'An operation is idempotent if running it again has the same effect as running it once, so retries are safe.',
+    howTo: 'Add a guard such as a unique key, flag, or upsert so a repeated request does not apply the change twice.',
+  },
+  {
+    id: 'closure',
+    term: 'closure',
+    match: /\bclosures?\b|\bcaptur(?:e|es|ed|ing) (?:the |a )?(?:loop )?variable\b/i,
+    meaning: 'A function that keeps access to variables from the code where it was created, even after that code has finished.',
+    howTo: 'Copy the value into a local variable inside the loop or pass it as a parameter so each function keeps the right value.',
+  },
+  {
+    id: 'off-by-one',
+    term: 'off-by-one error',
+    match: /\boff[- ]by[- ]one\b/i,
+    meaning: 'A boundary mistake where a loop or slice includes one item too many or stops one item too early.',
+    howTo: 'Check whether the end of the range should be included or excluded, and test the first, last, and empty cases.',
+  },
+  {
+    id: 'null-safety',
+    term: 'null / undefined',
+    match: /\bnull(?:ish)?\b|\bundefined\b|\bnull[- ]?safe(?:ty)?\b/i,
+    meaning: 'A value is missing or empty. Trying to use it can crash the program unless the code checks for it first.',
+    howTo: 'Return early, use a default value, or guard the access before using the value.',
+  },
+  {
+    id: 'unhandled-rejection',
+    term: 'unhandled rejection',
+    match:
+      /\bunhandled (?:promise )?rejections?\b|\bunhandled\b[^.!?]{0,40}\brejections?\b|\b(?:promise )?rejections? (?:is|are|was|were) (?:left )?unhandled\b|\buncaught (?:exception|error|promise)\b|\bunhandled (?:exception|error)\b/i,
+    meaning: 'An asynchronous operation failed, but no code caught the error, so the failure may be hidden or crash the program.',
+    howTo: 'Wrap the async call in `try/catch` or attach a `.catch(...)` handler that logs or reports the problem.',
+  },
+  {
+    id: 'n-plus-one',
+    term: 'N+1 query',
+    match: /\bN\s*\+\s*1\b/i,
+    meaning: 'A performance problem where code makes one database or API request per item in a list instead of one request for the whole list.',
+    howTo: 'Fetch all the needed items in one query or batch, then look them up in memory while looping.',
+  },
+  {
+    id: 'flaky-test',
+    term: 'flaky test',
+    match: /\bflaky\b|\bintermittent(?:ly)? failing\b/i,
+    meaning: 'A test that passes sometimes and fails other times without code changes, often because of timing, order, or shared state.',
+    howTo: 'Remove dependence on time, network, random order, or shared data; make the test create its own setup and run it repeatedly.',
+  },
+  {
+    id: 'side-effect',
+    term: 'side effect',
+    match: /\bside[- ]effects?\b|\bmutat(?:e|es|ed|ing|ion)\b/i,
+    meaning: 'A change a function makes outside its return value, such as editing an argument, global state, a file, or a network service.',
+    howTo: 'Keep changes local where possible, or make the side effect explicit in the function name and tests.',
+  },
 ];
+
+const DEFECT_GUIDE = [
+  {
+    id: 'typo',
+    match: /\btypos?\b|\bmisspell(?:ed|ing|s)?\b|\bspelling (?:error|mistake)\b/i,
+    severity: 'medium',
+    title: 'Fix the typo',
+    explanation:
+      'A word or phrase is spelled or written incorrectly. The reviewer wants it corrected so the text reads clearly and looks professional.',
+    steps: [
+      'Open the file or text the reviewer mentioned and find the misspelled word.',
+      'Replace it with the correct spelling the reviewer suggested, or check a dictionary or the project\'s existing wording.',
+      'Save the change and preview the rendered text to confirm it reads correctly.',
+    ],
+  },
+  {
+    id: 'race-condition',
+    match:
+      /\brace conditions?\b|\bdata races?\b|\bthread[- ]?safe(?:ty)?\b|\bconcurren(?:t|cy) (?:access|mutation|writes?)\b/i,
+    severity: 'high',
+    title: 'Fix the race condition',
+    explanation:
+      'Two parts of the code can run at the same time and change the same data, so the result depends on timing. The reviewer wants the shared data protected or the steps ordered so only one change can happen at a time.',
+    steps: [
+      'Find the shared value or resource that two actions can change at the same time (the reviewer may name a variable, cache, file, or function).',
+      'Protect that section with the project\'s locking or atomic mechanism, or run the operations one at a time so they cannot overlap.',
+      'Add a test that starts both actions together (or simulates the timing) and confirm the result is always correct.',
+    ],
+  },
+  {
+    id: 'deadlock',
+    match: /\bdeadlocks?\b|\blivelocks?\b/i,
+    severity: 'high',
+    title: 'Fix the deadlock',
+    explanation:
+      'Two tasks can end up waiting for each other forever, so neither can finish. The reviewer wants the waiting order changed or a timeout added so this cannot happen.',
+    steps: [
+      'List the locks or resources each task takes and the order it takes them in.',
+      'Make every task take them in the same order, or add a timeout so a task can give up instead of waiting forever.',
+      'Add a test or stress scenario that runs both tasks together and confirms they both finish.',
+    ],
+  },
+  {
+    id: 'memory-leak',
+    match: /\bmemory leaks?\b|\bleak(?:s|ed|ing)? (?:memory|listeners?|handles?|resources?|references?)\b/i,
+    severity: 'high',
+    title: 'Fix the memory leak',
+    explanation:
+      'Some memory is never released, so the program keeps using more and more as it runs. The reviewer wants whatever still holds that memory to be cleaned up.',
+    steps: [
+      'Find what keeps a reference alive (an event listener, timer, subscription, cache, or global array).',
+      'Remove the reference or clean it up when it is no longer needed.',
+      'Repeat the operation in a test or profiler and confirm memory stops growing.',
+    ],
+  },
+  {
+    id: 'idempotent',
+    match: /\bidempoten(?:t|cy)\b|\bnon[- ]?idempotent\b/i,
+    severity: 'medium',
+    title: 'Make retries safe to repeat',
+    explanation:
+      'Running the same action twice can currently apply the change twice. The reviewer wants a repeat or retry to have the same effect as running it once.',
+    steps: [
+      'Decide what should happen if the same request or operation runs again.',
+      'Add a guard (such as a unique key, flag, or upsert) so a retry does not apply the change twice.',
+      'Add a test that runs the same input twice and expects only one effect.',
+    ],
+  },
+  {
+    id: 'closure',
+    match: /\bclosures?\b|\bcaptur(?:e|es|ed|ing) (?:the |a )?(?:loop )?variable\b/i,
+    severity: 'medium',
+    title: 'Fix the captured value',
+    explanation:
+      'An inner function is using a value from the code around it, and it may see a different value than intended. The reviewer wants each function to keep the value that belongs to it.',
+    steps: [
+      'Find the inner function and the outer variable it uses.',
+      'Copy the value into a local variable for each loop or call, or pass it in as a parameter.',
+      'Add a test that runs the callback more than once or after the outer code has finished.',
+    ],
+  },
+  {
+    id: 'off-by-one',
+    match: /\boff[- ]by[- ]one\b/i,
+    severity: 'medium',
+    title: 'Fix the loop boundary',
+    explanation:
+      'A loop or slice may stop one step too early or go one step too far. The reviewer wants the boundary corrected and checked with the first, last, and empty cases.',
+    steps: [
+      'Check the loop or slice boundary the reviewer mentioned and decide whether the end should be included or excluded.',
+      'Adjust the comparison or offset by one, then test the first item, the last item, and an empty input.',
+    ],
+  },
+  {
+    id: 'null-safety',
+    match: /\bnull(?:ish)?\b|\bundefined\b|\bnull[- ]?safe(?:ty)?\b/i,
+    severity: 'medium',
+    title: 'Guard against missing values',
+    explanation:
+      'A value can be missing at this point, which would make the code crash when it tries to use it. The reviewer wants a guard or default for that case.',
+    steps: [
+      'Find where the value can be missing before it is used.',
+      'Return early, use a default, or guard the access so a missing value cannot crash the code.',
+      'Add tests for null, undefined, and empty inputs.',
+    ],
+  },
+  {
+    id: 'unhandled-rejection',
+    match:
+      /\bunhandled (?:promise )?rejections?\b|\bunhandled\b[^.!?]{0,40}\brejections?\b|\b(?:promise )?rejections? (?:is|are|was|were) (?:left )?unhandled\b|\buncaught (?:exception|error|promise)\b|\bunhandled (?:exception|error)\b/i,
+    severity: 'medium',
+    title: 'Handle the async failure',
+    explanation:
+      'An asynchronous operation can fail without anyone catching the error, which may hide the problem or crash the program. The reviewer wants the failure handled and reported.',
+    steps: [
+      'Find the async call or promise the reviewer mentioned.',
+      'Wrap it in `try/catch` or attach a `.catch(...)` handler that logs or reports a useful error.',
+      'Add a test that makes the operation fail and confirms the error is handled.',
+    ],
+  },
+  {
+    id: 'n-plus-one',
+    match: /\bN\s*\+\s*1\b/i,
+    severity: 'medium',
+    title: 'Fetch the related items in one go',
+    explanation:
+      'The code may make one request per item in a list instead of fetching everything in one go, which gets slow as the list grows. The reviewer wants those requests batched.',
+    steps: [
+      'Look for a loop or list render that triggers one database or API request per item.',
+      'Fetch all the needed records in one query or batch, then reuse them inside the loop.',
+      'Check the query log or test that the request count stays fixed as the list grows.',
+    ],
+  },
+  {
+    id: 'flaky-test',
+    match: /\bflaky\b|\bintermittent(?:ly)? failing\b/i,
+    severity: 'medium',
+    title: 'Make the test repeatable',
+    explanation:
+      'A test passes some of the time and fails at other times, usually because it depends on timing, order, or shared state. The reviewer wants it made repeatable.',
+    steps: [
+      'Run the failing test several times and note whether it fails only some of the time.',
+      'Remove dependence on time, random order, network access, or shared state; make the test set up its own data.',
+      'Run it repeatedly to confirm it passes every time.',
+    ],
+  },
+  {
+    id: 'side-effect',
+    match: /\bside[- ]effects?\b|\bmutat(?:e|es|ed|ing|ion)\b/i,
+    severity: 'medium',
+    title: 'Avoid changing shared input',
+    explanation:
+      'The code may change data outside what it returns, such as an argument or shared state. The reviewer wants the change kept local or made explicit.',
+    steps: [
+      'Find the argument or shared value that is being changed.',
+      'Copy the value first or return a new result instead of editing the original.',
+      'Add a test that checks the original input is unchanged.',
+    ],
+  },
+];
+
+const DEFECTS_BY_ID = Object.fromEntries(DEFECT_GUIDE.map((defect) => [defect.id, defect]));
 
 const SUPPRESS_TERMS = {
   push: ['force-push'],
@@ -370,7 +625,7 @@ const IMPERATIVE_RE =
   /^(?:also[,\s]+|and[,\s]+|then[,\s]+|finally[,\s]+)?(add|remove|delete|rename|replace|update|change|fix|move|use|run|rebase|squash|revert|amend|split|extract|simplify|reduce|increase|document|explain|clarify|link|reference|reformat|format|clean|refactor|write|include|exclude|mark|check|verify|resolve|push|pull|fetch|merge|tag|bump|handle|answer|reply|address|apply|follow|ensure|make|avoid|consider|try|drop|keep|cover|rephrase|reword|shorten|expand|correct|adjust|test|commit|stage|unstage)\b/i;
 
 const PROBLEM_RE =
-  /\b(fail(?:s|ed|ing)?|error|bug|broken|conflicts?|missing|wrong|incorrect|outdated|stale|typo|vulnerab\w*|leak\w*|crash\w*|doesn['’]?t work|won['’]?t|not working|confusing|unclear|hard to (?:read|understand|follow)|doesn['’]?t match|out of date|deprecated|unexpected|behind)\b/i;
+  /\b(fail(?:s|ed|ing)?|error|bug|broken|conflicts?|missing|wrong|incorrect|outdated|stale|typo|vulnerab\w*|leak\w*|crash\w*|doesn['’]?t work|won['’]?t|not working|confusing|unclear|hard to (?:read|understand|follow)|doesn['’]?t match|out of date|deprecated|unexpected|behind|typeerror|referenceerror|syntaxerror|stack trace|cannot (?:read|find|resolve|load|open|access|reproduce|import|compile|build|parse|connect)|throws? (?:an? )?(?:error|exception))\b/i;
 
 const EXPLICIT_ACTION_RE =
   /\b(?:rename|remove|delete|rebase|squash|amend|cherry[- ]?pick|force[- ]?push|force[- ]with[- ]lease|dco|sign[- ]?off|cla)\b|\b(?:update|fix|add|write|remove|delete|change|reword|shorten|expand)\s+(?:the\s+|a\s+|an\s+|this\s+|your\s+)?(?:readme|docs?|documentation|docstring|tests?|unit tests?|changelog|pr|pull request|title|description|body|commit message|dead code|unused code|coverage|regression case|edge case|entry|comment)\b|\b(?:add|write|include|need|needs|missing|require)\b[^.]{0,40}\btests?\b/i;
@@ -379,10 +634,13 @@ const PRAISE_RE =
   /^(?:thanks|thank you|thx|looks good|lgtm|great|nice|awesome|good job|well done|love (?:this|it)|appreciate|cheers|perfect|fantastic|excellent|👍|🎉|🙌)\b/i;
 
 const PROHIBITION_RE =
-  /\b(?:do not|don['’]?t|never|must not|mustn['’]?t|should not|shouldn['’]?t|cannot|can['’]?t|may not|no need to|no need for|refrain from)\b/i;
+  /(?:^|[,;]\s*)(?:(?:please|pls|kindly|also|and|then|finally|additionally)\b[,:\s]*)*(?:(?:you|we)\s+)?(?:do not|don['’]?t|never|must not|mustn['’]?t|should not|shouldn['’]?t|cannot|can['’]?t|may not|no need to|no need for|refrain from)\b/i;
 
 const CONSTRAINT_RE =
   /\b(?:history|commits?)\b[^.!?]*\b(?:intact|unchanged|untouched|as[- ]is|preserved?)\b|\b(?:must|should|needs? to|has to|have to)\s+(?:remain|stay)\s+(?:intact|unchanged|untouched|as[- ]is)\b|\b(?:keep|leave|preserve)\s+(?:the\s+)?(?:commit\s+|git\s+)?history\s+(?:intact|unchanged|untouched|as[- ]is|alone)\b/i;
+
+const MODAL_PROHIBITION_RE =
+  /(?:\b(?:should|must|may|can)\s+(?:not|never)\b|\bcannot\b|\bcan['’]?t\b)\s*(?:be\s+)?(?:rebas(?:e|ed|ing)|squash(?:ed|ing)?|force[- ]?push(?:ed|ing)?|amend(?:ed|ing)?|rewrit(?:e|ten|ing)|reset|cherry[- ]?pick(?:ked|ing)?)\b/i;
 
 const QUESTION_START_RE =
   /^(?:why|how|what|where|when|which|who|did you|do you|does |is |are |should we|can you explain|could you explain|what['’]s)\b/i;
@@ -537,7 +795,11 @@ function stripPoliteness(segment) {
 }
 
 function isProhibition(text) {
-  const withoutForget = String(text ?? '').replace(/\b(?:do not|don['’]?t|never)\s+forget\b/gi, ' ');
+  const withoutForget = String(text ?? '').replace(/\b(?:do not|don['’]?t|never)\s+forget\b/gi, ' ').trim();
+  if (/^(?:cannot|can['’]?t)\s+(?:read|find|resolve|load|open|access|reproduce|import|compile|build|parse|connect)\b/i.test(withoutForget)) {
+    return false;
+  }
+  if (MODAL_PROHIBITION_RE.test(withoutForget)) return true;
   return PROHIBITION_RE.test(withoutForget);
 }
 
@@ -557,6 +819,19 @@ function stripClauseLead(text) {
     out = out.replace(/^(?:(?:and|then|also|so|plus|finally)\b[,:\s]*|(?:please|pls|kindly)\b\s*)/i, '');
   }
   return out.trim();
+}
+
+function splitCorrectionClauses(text) {
+  const { text: protectedText, tokens } = protectSpans(text);
+  const match = protectedText.match(
+    /\s+and\s+(?=(?:also\s+)?(?:fix|correct)\b[^.!?]{0,60}\b(?:typo|spelling|grammar|misspell\w*)\b)/i,
+  );
+  if (!match) return [text];
+
+  const left = protectedText.slice(0, match.index).trim();
+  const right = protectedText.slice(match.index + match[0].length).trim();
+  if (!left || !right || !hasActionCue(left)) return [text];
+  return [restoreSpans(left, tokens), restoreSpans(right, tokens)];
 }
 
 function splitActionClauses(segment) {
@@ -586,9 +861,16 @@ function splitActionClauses(segment) {
     start = next;
   }
 
-  if (!parts.length) return [segment];
+  if (!parts.length) {
+    return splitCorrectionClauses(cleaned).map((part) => part.trim()).filter(Boolean);
+  }
   parts.push(restoreSpans(text.slice(start).trim(), tokens));
-  return parts.map((part) => part.trim()).filter(Boolean);
+  return parts
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .flatMap(splitCorrectionClauses)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function extractTerms(text) {
@@ -649,6 +931,7 @@ function detectIntents(rawText, core) {
   const imperatives = IMPERATIVE_RE.test(core);
   const question = detectQuestion(text, core, requestSignal);
   const problem = PROBLEM_RE.test(text);
+  const defects = DEFECT_GUIDE.filter((defect) => defect.match.test(text)).map((defect) => defect.id);
 
   const rebase = /\brebas(?:e|es|ed|ing)\b/i.test(text);
   const squash = /\bsquash(?:ed|es|ing)?\b/i.test(text);
@@ -689,7 +972,8 @@ function detectIntents(rawText, core) {
     /\b(?:unit|integration|regression|automated|failing)?\s?tests?\b|\btesting\b|\btest suite\b|\bcoverage\b|\bedge cases?\b|\bregressions?\b|\bpytest\b|\bjest\b|\bvitest\b/i.test(
       text,
     );
-  const testFailing = tests && /\b(?:fail(?:s|ed|ing)?|broken)\b/i.test(text);
+  const testFailing =
+    tests && /\b(?:fail(?:s|ed|ing)?|broken)\b/i.test(text) && !defects.includes('flaky-test');
   const testCoverage = tests && /\bcoverage\b/i.test(text);
   const testAdd =
     tests &&
@@ -723,6 +1007,7 @@ function detectIntents(rawText, core) {
     pushRequest ||
     question ||
     problem ||
+    defects.length > 0 ||
     explicitAction ||
     dco ||
     cla ||
@@ -757,6 +1042,7 @@ function detectIntents(rawText, core) {
     prMeta,
     codeVerbs,
     explicitAction,
+    defects,
     hasActionSignal,
   };
 }
@@ -780,7 +1066,8 @@ function isPraiseOnly(text, intents) {
     intents.ci ||
     intents.lint ||
     intents.tests ||
-    intents.docs
+    intents.docs ||
+    (intents.defects && intents.defects.length > 0)
   );
 }
 
@@ -821,7 +1108,7 @@ function buildIntentTitleParts(intents) {
   } else if (intents.lint) {
     parts.push('fix lint and formatting issues');
   }
-  if (intents.tests) {
+  if (intents.tests && !(intents.defects && intents.defects.includes('flaky-test'))) {
     if (intents.testFailing) parts.push('fix the failing tests');
     else if (intents.testCoverage) parts.push('add tests to raise coverage');
     else parts.push('add or update tests');
@@ -830,6 +1117,10 @@ function buildIntentTitleParts(intents) {
   if (intents.dco) parts.push('add the required DCO sign-off');
   if (intents.cla) parts.push('sign the CLA');
   if (intents.prMeta) parts.push('tidy up the pull request details');
+  (intents.defects || []).forEach((id) => {
+    const guide = DEFECTS_BY_ID[id];
+    if (guide) parts.push(lowerFirst(guide.title));
+  });
   return parts;
 }
 
@@ -850,7 +1141,8 @@ function buildTitle(core, intents, fallback) {
     intents.docs ||
     intents.dco ||
     intents.cla ||
-    intents.prMeta;
+    intents.prMeta ||
+    (intents.defects && intents.defects.length > 0);
 
   const cleanCore = capitalize(
     core
@@ -909,9 +1201,11 @@ function chooseCategory(intents) {
   if (intents.tests) return 'testing';
   if (intents.lint) return 'style';
   if (intents.dco || intents.cla || intents.prMeta) return 'process';
+  if (intents.defects && intents.defects.includes('typo')) return 'docs';
   if (intents.docs) return 'docs';
   if (intents.questionLead) return 'question';
   if (intents.question && !intents.requestSignal && !intents.imperatives) return 'question';
+  if (intents.defects && intents.defects.length) return 'code';
   if (intents.codeVerbs || intents.problem || intents.imperatives || intents.requestSignal) return 'code';
   return 'general';
 }
@@ -923,6 +1217,7 @@ function choosePriority(text, intents) {
     ) ||
     intents.testFailing ||
     intents.ci ||
+    (intents.defects || []).some((id) => DEFECTS_BY_ID[id]?.severity === 'high') ||
     (intents.conflict && (intents.rebase || /merge conflict/i.test(text)))
   ) {
     return 'high';
@@ -978,7 +1273,7 @@ function buildExplanation(core, intents, text = '') {
       'The reviewer wants a clearer commit message that follows the project convention, like `feat: add export button` or `fix: handle empty input`.',
     );
   }
-  if (intents.tests) {
+  if (intents.tests && !(intents.defects && intents.defects.includes('flaky-test'))) {
     if (intents.testFailing) {
       parts.push('An automated test is failing. Run the tests locally, fix the cause, and make sure they all pass again.');
     } else if (intents.testCoverage) {
@@ -1023,9 +1318,13 @@ function buildExplanation(core, intents, text = '') {
   }
   if (intents.prMeta) {
     parts.push(
-      'The reviewer wants the pull request itself tidied up — its title, description, or draft status — so it is ready for a proper review.',
+      'The reviewer wants the pull request itself tidied up - its title, description, or draft status - so it is ready for a proper review.',
     );
   }
+  (intents.defects || []).forEach((id) => {
+    const guide = DEFECTS_BY_ID[id];
+    if (guide) parts.push(guide.explanation);
+  });
   if (intents.question) {
     parts.push(
       'The reviewer is asking a question about your change. Reply in the comment thread with a short explanation; if your answer reveals a needed code change, make it and push.',
@@ -1034,13 +1333,16 @@ function buildExplanation(core, intents, text = '') {
 
   if (parts.length === 0) {
     if (!base) return 'The reviewer wants you to make the change described in the comment.';
-    if (intents.problem && !IMPERATIVE_RE.test(base)) {
-      return `The reviewer spotted something to improve: ${lowerFirst(base)}. Make the fix and push your update.`;
-    }
     if (intents.gitGeneric) {
-      return `The reviewer wants a Git change here: ${lowerFirst(base)}. Check your branch and commits before pushing.`;
+      return 'The reviewer wants a Git change here. Check your branch and recent commits, make the smallest matching change, and verify the result before pushing.';
     }
-    return `The reviewer would like you to ${lowerFirst(base)}. Keep the change focused on this request, then push it.`;
+    if (intents.problem) {
+      return 'The reviewer noticed something that is not working as expected. Make the smallest change that fixes that behavior, then test the case they described and nearby cases.';
+    }
+    if (intents.codeVerbs || intents.imperatives || intents.requestSignal) {
+      return 'The reviewer wants a focused edit here. Read the quoted comment for the exact wording they expect, make the smallest matching change, and run the relevant tests to check nothing else broke.';
+    }
+    return 'The reviewer left feedback that needs a small follow-up. Read their comment, make the requested change if it is still needed, and reply on the pull request to confirm what you did.';
   }
 
   return parts.slice(0, 5).join(' ');
@@ -1109,7 +1411,7 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     );
   }
 
-  if (intents.tests) {
+  if (intents.tests && !(intents.defects && intents.defects.includes('flaky-test'))) {
     if (intents.testFailing) {
       steps.push(
         'Find the failing test name in the PR checks or by running the test command locally.',
@@ -1196,6 +1498,11 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     );
   }
 
+  (intents.defects || []).forEach((id) => {
+    const guide = DEFECTS_BY_ID[id];
+    if (guide) steps.push(...guide.steps);
+  });
+
   const codeSpecific =
     intents.rebase ||
     intents.squash ||
@@ -1213,7 +1520,8 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     intents.cla ||
     intents.prMeta ||
     intents.tests ||
-    intents.question;
+    intents.question ||
+    (intents.defects && intents.defects.length > 0);
 
   if (intents.forcePush && !intents.rebase && !intents.squash && !intents.amend) {
     steps.push('Send the rewritten branch to GitHub safely: `git push --force-with-lease`.');
@@ -1270,7 +1578,8 @@ function needsPush(intents) {
       intents.codeVerbs ||
       intents.problem ||
       intents.imperatives ||
-      intents.requestSignal,
+      intents.requestSignal ||
+      (intents.defects && intents.defects.length > 0),
   );
 }
 
@@ -1289,7 +1598,8 @@ function addFinalPushStep(steps, intents, context = {}) {
     intents.ci ||
     intents.lint ||
     intents.docs ||
-    intents.dco;
+    intents.dco ||
+    (intents.defects && intents.defects.length > 0);
   if (intents.question && !modifying) return steps;
   if (!needsPush(intents)) return steps;
   if (intents.cla && !modifying) return steps;

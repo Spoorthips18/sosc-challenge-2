@@ -167,17 +167,17 @@ test('prohibitions and history constraints stay protective and never recommend r
   const result = analyzeFeedback(
     "Do not rebase or squash your commits. The commit history must remain intact. Please also add a README section for the new option and fix the typo in `recieve` -> `receive`.",
   );
-  assert.equal(result.items.length, 3);
+  assert.equal(result.items.length, 4);
   assert.deepEqual(
     result.items.map((item) => item.category),
-    ['git', 'git', 'docs'],
+    ['git', 'git', 'docs', 'docs'],
   );
   assert.deepEqual(
     result.items.map((item) => item.priority),
-    ['medium', 'medium', 'medium'],
+    ['medium', 'medium', 'medium', 'medium'],
   );
 
-  const [prohibition, history, docs] = result.items;
+  const [prohibition, history, docs, typo] = result.items;
   assert.equal(prohibition.constraint, true);
   assert.equal(history.constraint, true);
   assert.match(prohibition.title, /^Do not rebase or squash/i);
@@ -194,8 +194,17 @@ test('prohibitions and history constraints stay protective and never recommend r
   assert.ok(!result.glossary.some((entry) => entry.id === 'rebase' || entry.id === 'squash'));
 
   assert.match(docs.explanation, /documentation/i);
+  assert.match(docs.title, /README/i);
   assert.ok(docs.terms.some((term) => term.id === 'docs'));
-  assert.ok(!docs.steps.some((step) => /force-with-lease|git rebase|squash/i.test(step)));
+  assert.ok(!docs.steps.some((step) => /force-with-lease|git rebase|squash|misspelled/i.test(step)));
+
+  assert.ok(!typo.constraint);
+  assert.match(typo.title, /typo/i);
+  assert.match(typo.explanation, /spelled or written incorrectly/i);
+  assert.ok(!/typo/i.test(typo.explanation));
+  assert.ok(typo.steps.some((step) => /misspelled|spelling/i.test(step)));
+  assert.ok(typo.terms.some((term) => term.id === 'typo'));
+  assert.ok(!typo.steps.some((step) => /force-with-lease|git rebase|squash/i.test(step)));
 });
 
 test('rebase and squash in one clause stay cumulative and include both step sets', () => {
@@ -219,6 +228,111 @@ test('forgetful phrasing stays a positive request instead of becoming a prohibit
   assert.equal(item.category, 'testing');
   assert.match(item.title, /^Add a unit test/);
   assert.ok(item.steps.some((step) => /npm test|pytest/.test(step)));
+});
+
+test('passive prohibitions about rewriting history remain constraints', () => {
+  const result = analyzeFeedback('This branch should not be rebased or squashed. The history must never be rewritten.');
+  assert.equal(result.items.length, 2);
+  result.items.forEach((item) => {
+    assert.equal(item.constraint, true);
+    assert.equal(item.priority, 'medium');
+    assert.ok(!/git fetch|git rebase|git push|--force-with-lease|git rebase -i/i.test(item.steps.join(' ')));
+  });
+  assert.ok(result.items.some((item) => /rebase/i.test(item.steps.join(' ')) && /squash/i.test(item.steps.join(' '))));
+});
+
+test('implicit defect reports become actionable with plain-language explanations', () => {
+  const race = analyzeFeedback('There is a race condition when two requests update the same cache entry at the same time.');
+  assert.equal(race.items.length, 1);
+  const raceItem = race.items[0];
+  assert.ok(!raceItem.constraint);
+  assert.equal(raceItem.category, 'code');
+  assert.equal(raceItem.priority, 'high');
+  assert.match(raceItem.title, /race condition/i);
+  assert.match(raceItem.explanation, /same time|timing/i);
+  assert.ok(!/race condition/i.test(raceItem.explanation));
+  assert.ok(raceItem.steps.some((step) => /locking|atomic|one at a time/i.test(step)));
+  assert.ok(raceItem.terms.some((term) => term.id === 'race-condition'));
+  assert.ok(race.glossary.some((entry) => entry.id === 'race-condition'));
+
+  const leak = analyzeFeedback('The cache is never cleared, which causes a memory leak.');
+  assert.equal(leak.items.length, 1);
+  const leakItem = leak.items[0];
+  assert.ok(!leakItem.constraint);
+  assert.equal(leakItem.priority, 'high');
+  assert.match(leakItem.title, /memory leak/i);
+  assert.match(leakItem.explanation, /never released|more and more/i);
+  assert.ok(leakItem.terms.some((term) => term.id === 'memory-leak'));
+
+  const retry = analyzeFeedback('The request handler is not idempotent, so retries create duplicate charges.');
+  assert.equal(retry.items.length, 1);
+  const retryItem = retry.items[0];
+  assert.ok(!retryItem.constraint);
+  assert.match(retryItem.title, /retries/i);
+  assert.match(retryItem.explanation, /twice|once/i);
+  assert.ok(!/idempotent/i.test(retryItem.explanation));
+  assert.ok(retryItem.steps.some((step) => /unique key|flag|upsert/i.test(step)));
+  assert.ok(retryItem.terms.some((term) => term.id === 'idempotent'));
+});
+
+test('advanced defect terminology has glossary coverage and specific next steps', () => {
+  const cases = [
+    {
+      text: 'The promise rejection is unhandled when the fetch fails.',
+      id: 'unhandled-rejection',
+      explanation: /asynchronous operation can fail/i,
+      step: /try\/catch|catch/i,
+    },
+    {
+      text: 'The timeout test is flaky and fails intermittently.',
+      id: 'flaky-test',
+      category: 'testing',
+      explanation: /passes some of the time/i,
+      step: /several times|repeatedly/i,
+    },
+    {
+      text: 'Rendering the list triggers an N+1 query for every row.',
+      id: 'n-plus-one',
+      explanation: /one request per item/i,
+      step: /query or batch/i,
+    },
+    {
+      text: 'The response can be null, and reading response.user will crash.',
+      id: 'null-safety',
+      explanation: /value can be missing/i,
+      step: /default|guard/i,
+    },
+    {
+      text: 'Two tasks take the same locks in opposite order, which can deadlock.',
+      id: 'deadlock',
+      explanation: /waiting for each other forever/i,
+      step: /same order|timeout/i,
+    },
+    {
+      text: 'This callback captures the loop variable in a closure, so every handler logs the last value.',
+      id: 'closure',
+      explanation: /inner function/i,
+      step: /local variable|parameter/i,
+    },
+    {
+      text: 'The loop uses <= and reads past the end of the array, an off-by-one error.',
+      id: 'off-by-one',
+      explanation: /one step too early|one step too far/i,
+      step: /first item|empty input/i,
+    },
+  ];
+
+  cases.forEach((sample) => {
+    const result = analyzeFeedback(sample.text);
+    assert.equal(result.items.length, 1, sample.id);
+    const item = result.items[0];
+    assert.ok(!item.constraint, sample.id);
+    assert.equal(item.category, sample.category || 'code', sample.id);
+    assert.ok(item.terms.some((term) => term.id === sample.id), sample.id);
+    assert.ok(result.glossary.some((entry) => entry.id === sample.id), sample.id);
+    assert.match(item.explanation, sample.explanation, sample.id);
+    assert.ok(item.steps.some((step) => sample.step.test(step)), sample.id);
+  });
 });
 
 test('summary highlights must-fix items and themes', () => {
