@@ -139,6 +139,88 @@ test('empty input returns an empty result rather than throwing', () => {
   assert.equal(typeof result.summary.plainSummary, 'string');
 });
 
+test('comma-delimited git actions split into separate items and respect an explicit push', () => {
+  const result = analyzeFeedback(
+    "Thanks for the PR! Before we merge this PR, please rebase your branch onto the latest main, resolve the merge conflict in `src/app.js`, and squash your commits into one. Once done, push the branch.",
+  );
+  assert.equal(result.items.length, 4);
+  assert.deepEqual(
+    result.items.map((item) => item.category),
+    ['git', 'git', 'git', 'git'],
+  );
+
+  const [rebase, conflict, squash, push] = result.items;
+  assert.match(rebase.title, /^Rebase onto the latest main/);
+  assert.match(rebase.original, /^Before we merge this PR/);
+  assert.match(conflict.title, /merge conflict/i);
+  assert.match(squash.title, /^Squash your commits/);
+  assert.match(push.title, /^Push the branch/);
+
+  assert.ok(squash.steps.some((step) => step.includes('git rebase -i HEAD~3')));
+  assert.ok(push.steps.some((step) => step.includes('git push --force-with-lease')));
+  [rebase, conflict, squash].forEach((item) => {
+    assert.ok(!item.steps.some((step) => /git push/.test(step)));
+  });
+});
+
+test('prohibitions and history constraints stay protective and never recommend rewrites', () => {
+  const result = analyzeFeedback(
+    "Do not rebase or squash your commits. The commit history must remain intact. Please also add a README section for the new option and fix the typo in `recieve` -> `receive`.",
+  );
+  assert.equal(result.items.length, 3);
+  assert.deepEqual(
+    result.items.map((item) => item.category),
+    ['git', 'git', 'docs'],
+  );
+  assert.deepEqual(
+    result.items.map((item) => item.priority),
+    ['medium', 'medium', 'medium'],
+  );
+
+  const [prohibition, history, docs] = result.items;
+  assert.equal(prohibition.constraint, true);
+  assert.equal(history.constraint, true);
+  assert.match(prohibition.title, /^Do not rebase or squash/i);
+  assert.match(prohibition.explanation, /restriction/i);
+  assert.match(prohibition.explanation, /rebase or squash/i);
+  assert.match(history.title, /commit history must remain intact/i);
+
+  const allConstraintText = [...prohibition.steps, ...history.steps].join(' ');
+  assert.match(allConstraintText, /do not/i);
+  assert.match(allConstraintText, /rebase/i);
+  assert.ok(!/git fetch|git rebase|git push|--force-with-lease|git squash/i.test(allConstraintText));
+  assert.equal(prohibition.terms.length, 0);
+  assert.equal(history.terms.length, 0);
+  assert.ok(!result.glossary.some((entry) => entry.id === 'rebase' || entry.id === 'squash'));
+
+  assert.match(docs.explanation, /documentation/i);
+  assert.ok(docs.terms.some((term) => term.id === 'docs'));
+  assert.ok(!docs.steps.some((step) => /force-with-lease|git rebase|squash/i.test(step)));
+});
+
+test('rebase and squash in one clause stay cumulative and include both step sets', () => {
+  const result = analyzeFeedback('Please rebase and squash your commits.');
+  assert.equal(result.items.length, 1);
+  const item = result.items[0];
+
+  assert.ok(item.steps.some((step) => step.includes('git fetch upstream')));
+  assert.ok(item.steps.some((step) => step.includes('git rebase upstream/main')));
+  assert.ok(item.steps.some((step) => step.includes('git rebase -i HEAD~3')));
+  assert.equal(item.steps.filter((step) => /git push/.test(step)).length, 1);
+  assert.ok(item.steps.some((step) => step.includes('git push --force-with-lease')));
+});
+
+test('forgetful phrasing stays a positive request instead of becoming a prohibition', () => {
+  const result = analyzeFeedback("Don't forget to add a unit test for the empty-input edge case.");
+  assert.equal(result.items.length, 1);
+  const item = result.items[0];
+
+  assert.ok(!item.constraint);
+  assert.equal(item.category, 'testing');
+  assert.match(item.title, /^Add a unit test/);
+  assert.ok(item.steps.some((step) => /npm test|pytest/.test(step)));
+});
+
 test('summary highlights must-fix items and themes', () => {
   const result = analyzeFeedback(GIT_SAMPLE);
   assert.equal(result.summary.total, 4);

@@ -378,6 +378,12 @@ const EXPLICIT_ACTION_RE =
 const PRAISE_RE =
   /^(?:thanks|thank you|thx|looks good|lgtm|great|nice|awesome|good job|well done|love (?:this|it)|appreciate|cheers|perfect|fantastic|excellent|👍|🎉|🙌)\b/i;
 
+const PROHIBITION_RE =
+  /\b(?:do not|don['’]?t|never|must not|mustn['’]?t|should not|shouldn['’]?t|cannot|can['’]?t|may not|no need to|no need for|refrain from)\b/i;
+
+const CONSTRAINT_RE =
+  /\b(?:history|commits?)\b[^.!?]*\b(?:intact|unchanged|untouched|as[- ]is|preserved?)\b|\b(?:must|should|needs? to|has to|have to)\s+(?:remain|stay)\s+(?:intact|unchanged|untouched|as[- ]is)\b|\b(?:keep|leave|preserve)\s+(?:the\s+)?(?:commit\s+|git\s+)?history\s+(?:intact|unchanged|untouched|as[- ]is|alone)\b/i;
+
 const QUESTION_START_RE =
   /^(?:why|how|what|where|when|which|who|did you|do you|does |is |are |should we|can you explain|could you explain|what['’]s)\b/i;
 
@@ -429,7 +435,7 @@ function protectSpans(text) {
     tokens.push(match);
     return `\u0001${tokens.length - 1}\u0001`;
   });
-  out = out.replace(/\b(?:e\.g|i\.e|etc|vs|approx|fig|no|cf)\./gi, (match) => {
+  out = out.replace(/\b(?:e\.g|i\.e|etc|vs|approx|fig|no|cf)\.,?/gi, (match) => {
     tokens.push(match);
     return `\u0001${tokens.length - 1}\u0001`;
   });
@@ -508,6 +514,8 @@ function stripPoliteness(segment) {
   text = text.replace(/^(?:hi|hello|hey)\b[!,.\s]*/i, '');
   text = text.replace(/^(?:thanks|thank you|thx|cheers)\b(?:\s+(?:for|so much|a lot|again)\b[^,.!?]*)?[,.!?]*\s*/i, '');
   text = text.replace(/^(?:looks good(?:\s+overall)?|lgtm|great work|nice work|good job|well done)\b[,.!?]*\s*/i, '');
+  text = text.replace(/^(?:once|when)\s+(?:you(?:['’]re|\s+are)\s+)?(?:done|finished|ready)\s*[,;:\-—]+\s*/i, '');
+  text = text.replace(/^(?:after that|afterwards|then)\b[,;:\-—]+\s*/i, '');
   text = text.replace(/^(?:also|and|then|finally|additionally)\b[,:\s]*/i, '');
   text = text.replace(/^(?:nit|nitpick)\b\s*[:,-]?\s*/i, '');
   let previous = '';
@@ -517,6 +525,7 @@ function stripPoliteness(segment) {
       .replace(/^(?:please|pls|kindly)\s+/i, '')
       .replace(/^(?:could|can|would|will)\s+you\s+(?:please\s+|kindly\s+)?/i, '')
       .replace(/^would you mind\s+/i, '')
+      .replace(/^(?:don['’]?t|do not|never)\s+forget\s+(?:to\s+)?/i, '')
       .replace(/^(?:i think\s+)?(?:you\s+(?:should|need to|must|can|could)|we\s+(?:need you to|would like you to))\s+/i, '')
       .replace(/^it would be (?:great|nice|good|better|helpful) if you (?:could|would)\s+/i, '')
       .replace(/^i(?:['’]d| would)\s+(?:suggest|recommend|prefer)(?:\s+that)?(?:\s+you)?\s+/i, '')
@@ -525,6 +534,61 @@ function stripPoliteness(segment) {
       .replace(/^also\b[,:\s]*/i, '');
   }
   return text.trim();
+}
+
+function isProhibition(text) {
+  const withoutForget = String(text ?? '').replace(/\b(?:do not|don['’]?t|never)\s+forget\b/gi, ' ');
+  return PROHIBITION_RE.test(withoutForget);
+}
+
+function isConstraint(text) {
+  return CONSTRAINT_RE.test(String(text ?? ''));
+}
+
+function hasActionCue(text) {
+  return REQUEST_RE.test(text) || IMPERATIVE_RE.test(text) || EXPLICIT_ACTION_RE.test(text);
+}
+
+function stripClauseLead(text) {
+  let out = text.trim();
+  let previous = '';
+  while (previous !== out) {
+    previous = out;
+    out = out.replace(/^(?:(?:and|then|also|so|plus|finally)\b[,:\s]*|(?:please|pls|kindly)\b\s*)/i, '');
+  }
+  return out.trim();
+}
+
+function splitActionClauses(segment) {
+  const cleaned = cleanOriginal(segment);
+  if (!cleaned || isProhibition(cleaned)) return [segment];
+
+  const { text, tokens } = protectSpans(cleaned);
+  const parts = [];
+  let start = 0;
+  let search = 0;
+
+  while (search < text.length) {
+    const commaIndex = text.indexOf(',', search);
+    if (commaIndex === -1) break;
+    search = commaIndex + 1;
+
+    let next = commaIndex + 1;
+    while (next < text.length && /\s/.test(text[next])) next += 1;
+
+    const previous = text.slice(start, commaIndex).trim();
+    const right = text.slice(next).trim();
+    if (!previous || !right) continue;
+    if (!hasActionCue(previous)) continue;
+    if (!IMPERATIVE_RE.test(stripClauseLead(right))) continue;
+
+    parts.push(restoreSpans(previous, tokens));
+    start = next;
+  }
+
+  if (!parts.length) return [segment];
+  parts.push(restoreSpans(text.slice(start).trim(), tokens));
+  return parts.map((part) => part.trim()).filter(Boolean);
 }
 
 function extractTerms(text) {
@@ -590,6 +654,9 @@ function detectIntents(rawText, core) {
   const squash = /\bsquash(?:ed|es|ing)?\b/i.test(text);
   const conflict = /\bmerge[- ]?conflicts?\b|\bconflicts?\b|<<<<<<<|>>>>>>>/i.test(text);
   const forcePush = /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]with[- ]lease\b/i.test(text);
+  const plainPush = /\bpush(?:es|ed|ing)?\b/i.test(text) && !forcePush;
+  const pushRequest =
+    plainPush && (imperatives || requestSignal || /\b(?:then|and)\s+push\b/i.test(core));
   const cherryPick = /\bcherry[- ]?picks?(?:ed|ing)?\b/i.test(text);
   const amend = /\bamend(?:ed|ing|s)?\b/i.test(text);
   const revert = /\brevert(?:ed|s|ing)?\b/i.test(text);
@@ -651,7 +718,16 @@ function detectIntents(rawText, core) {
   const explicitAction = EXPLICIT_ACTION_RE.test(text);
 
   const hasActionSignal =
-    requestSignal || imperatives || question || problem || explicitAction || dco || cla || prMeta || codeVerbs && problem;
+    requestSignal ||
+    imperatives ||
+    pushRequest ||
+    question ||
+    problem ||
+    explicitAction ||
+    dco ||
+    cla ||
+    prMeta ||
+    codeVerbs && problem;
 
   return {
     requestSignal,
@@ -663,6 +739,7 @@ function detectIntents(rawText, core) {
     squash,
     conflict,
     forcePush,
+    pushRequest,
     cherryPick,
     amend,
     revert,
@@ -688,6 +765,8 @@ function isPraiseOnly(text, intents) {
   if (!PRAISE_RE.test(text)) return false;
   return !(
     intents.requestSignal ||
+    intents.imperatives ||
+    intents.pushRequest ||
     intents.question ||
     intents.problem ||
     intents.explicitAction ||
@@ -730,6 +809,7 @@ function buildIntentTitleParts(intents) {
   if (intents.forcePush && !intents.rebase && !intents.squash) {
     parts.push('force-push safely with `--force-with-lease`');
   }
+  if (intents.pushRequest) parts.push('push your updated branch');
   if (intents.amend) parts.push('amend your last commit');
   if (intents.cherryPick) parts.push('cherry-pick the commit');
   if (intents.revert) parts.push('revert the commit');
@@ -759,6 +839,7 @@ function buildTitle(core, intents, fallback) {
     intents.squash ||
     intents.conflict ||
     intents.forcePush ||
+    intents.pushRequest ||
     intents.amend ||
     intents.cherryPick ||
     intents.revert ||
@@ -801,6 +882,7 @@ function chooseCategory(intents) {
     intents.squash ||
     intents.conflict ||
     intents.forcePush ||
+    intents.pushRequest ||
     intents.cherryPick ||
     intents.amend ||
     intents.revert ||
@@ -811,7 +893,16 @@ function chooseCategory(intents) {
       return 'git';
     }
   }
-  if (intents.rebase || intents.squash || intents.conflict || intents.forcePush || intents.amend || intents.cherryPick || intents.revert) {
+  if (
+    intents.rebase ||
+    intents.squash ||
+    intents.conflict ||
+    intents.forcePush ||
+    intents.pushRequest ||
+    intents.amend ||
+    intents.cherryPick ||
+    intents.revert
+  ) {
     return 'git';
   }
   if (intents.ci) return 'ci';
@@ -864,6 +955,11 @@ function buildExplanation(core, intents, text = '') {
   if (intents.forcePush && !intents.rebase && !intents.squash) {
     parts.push(
       '"Force pushing" replaces the branch history on GitHub. Use `--force-with-lease` so you never overwrite changes you have not seen.',
+    );
+  }
+  if (intents.pushRequest) {
+    parts.push(
+      'The reviewer wants your latest commits on the pull request so they can see the update. Push your branch after you finish the other changes.',
     );
   }
   if (intents.amend) {
@@ -950,7 +1046,7 @@ function buildExplanation(core, intents, text = '') {
   return parts.slice(0, 5).join(' ');
 }
 
-function buildSteps(core, text, intents, commands, files) {
+function buildSteps(core, text, intents, commands, files, context = {}) {
   const steps = [];
   const branch = /\bmaster\b/i.test(text) && !/\bmain\b/i.test(text) ? 'master' : 'main';
   const remote = /\borigin\b/i.test(text) && !/\bupstream\b/i.test(text) ? 'origin' : 'upstream';
@@ -973,7 +1069,8 @@ function buildSteps(core, text, intents, commands, files) {
       'Keep the lines that should remain, delete all three marker lines, and save the file.',
       'Stage the resolved file with `git add <file>`, then continue with `git rebase --continue` (or `git commit` if you were merging).',
     );
-  } else if (intents.squash) {
+  }
+  if (intents.squash) {
     steps.push(
       'Count the commits on your branch with `git log --oneline` and compare against the base branch.',
       'Start an interactive rebase for your last commits, replacing `3` with that count: `git rebase -i HEAD~3`.',
@@ -1005,7 +1102,7 @@ function buildSteps(core, text, intents, commands, files) {
       'Rewrite it with `git commit --amend` using the project format, for example `fix: handle empty search input`.',
     );
   }
-  if (intents.gitGeneric && !intents.rebase && !intents.squash && !intents.conflict && !intents.amend && !intents.cherryPick && !intents.revert && !intents.commitMessage) {
+  if (intents.gitGeneric && !intents.rebase && !intents.squash && !intents.conflict && !intents.pushRequest && !intents.amend && !intents.cherryPick && !intents.revert && !intents.commitMessage) {
     steps.push(
       'Check where you are before changing anything: `git status` and `git log --oneline -5`.',
       `Follow the Git instruction above, then verify the branch with \`git branch --show-current\`.`,
@@ -1104,6 +1201,7 @@ function buildSteps(core, text, intents, commands, files) {
     intents.squash ||
     intents.conflict ||
     intents.forcePush ||
+    intents.pushRequest ||
     intents.cherryPick ||
     intents.amend ||
     intents.revert ||
@@ -1119,6 +1217,14 @@ function buildSteps(core, text, intents, commands, files) {
 
   if (intents.forcePush && !intents.rebase && !intents.squash && !intents.amend) {
     steps.push('Send the rewritten branch to GitHub safely: `git push --force-with-lease`.');
+  }
+
+  if (intents.pushRequest) {
+    steps.push(
+      context.hasPositiveRewrite
+        ? 'Send the updated branch to GitHub safely after your rewrite: `git push --force-with-lease`.'
+        : 'Push your branch to GitHub: `git push`.',
+    );
   }
 
   if (!codeSpecific && (intents.codeVerbs || intents.problem || intents.requestSignal || intents.imperatives)) {
@@ -1151,6 +1257,7 @@ function needsPush(intents) {
       intents.squash ||
       intents.conflict ||
       intents.forcePush ||
+      intents.pushRequest ||
       intents.cherryPick ||
       intents.amend ||
       intents.revert ||
@@ -1167,7 +1274,8 @@ function needsPush(intents) {
   );
 }
 
-function addFinalPushStep(steps, intents) {
+function addFinalPushStep(steps, intents, context = {}) {
+  if (intents.pushRequest || context.hasExplicitPush || context.forbidsPush) return steps;
   const modifying =
     intents.rebase ||
     intents.squash ||
@@ -1188,6 +1296,7 @@ function addFinalPushStep(steps, intents) {
   if (intents.prMeta && !modifying) return steps;
 
   const rewrite = intents.rebase || intents.squash || intents.amend || intents.dco || intents.forcePush;
+  if (rewrite && context.forbidsForcePush) return steps;
   const step = rewrite
     ? 'Update the pull request with your rewritten history: `git push --force-with-lease`.'
     : 'Commit and push your update: `git add . && git commit -m "Address review feedback" && git push`.';
@@ -1196,11 +1305,103 @@ function addFinalPushStep(steps, intents) {
   return [...steps, step];
 }
 
+function detectProhibitedActions(text, intents) {
+  const actions = [];
+  const add = (condition, label) => {
+    if (condition && !actions.includes(label)) actions.push(label);
+  };
+  add(intents.rebase || /\brebas(?:e|es|ed|ing)\b/i.test(text), 'rebase');
+  add(intents.squash || /\bsquash/i.test(text), 'squash');
+  add(intents.forcePush || /\bforce[- ]?push(?:ed|es|ing)?\b|--force(?:-with-lease)?\b/i.test(text), 'force-push');
+  add(intents.amend || /\bamend/i.test(text), 'amend');
+  add(intents.cherryPick || /\bcherry[- ]?pick/i.test(text), 'cherry-pick');
+  add(intents.revert || /\brevert/i.test(text), 'revert');
+  add(/\breset\b/i.test(text), 'reset');
+
+  const withoutForce = text.replace(
+    /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]?with[- ]?lease\b|--force(?:-with-lease)?\b/gi,
+    ' ',
+  );
+  add(/\bpush(?:es|ed|ing)?\b/i.test(withoutForce), 'push the branch');
+  if (!actions.length) add(/\brewrite\b/i.test(text), 'rewrite the history');
+  return actions;
+}
+
+function joinOrParts(parts) {
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return `${parts[0]} or ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')}, or ${parts[parts.length - 1]}`;
+}
+
+function buildConstraintContent(text, core, intents) {
+  const base = stripTrailingPunctuation(core) || stripTrailingPunctuation(text) || 'keep this restriction';
+  const actions = detectProhibitedActions(text, intents);
+  const actionsText = joinOrParts(actions);
+  const explanation = actions.length
+    ? `This is a restriction from the reviewer: do not ${actionsText}. Leave that part of the branch unchanged while you handle the other requests.`
+    : `This is a restriction from the reviewer, not a step to run: ${lowerFirst(base)}. Follow it while you handle the other requests.`;
+
+  const steps = [];
+  if (actions.length) {
+    steps.push(`Do not ${actionsText} as part of this request.`);
+  } else {
+    steps.push(`Do not make a change that breaks this restriction: ${lowerFirst(base)}.`);
+  }
+  if (
+    /\bhistory|commits?\b/i.test(text) &&
+    /\b(?:intact|unchanged|untouched|as[- ]is|preserved?|linear|clean|remain|stay)\b/i.test(text)
+  ) {
+    steps.push(
+      'Leave the existing commit history as it is and do not rewrite, rebase, or squash commits unless the reviewer asks for a separate change.',
+    );
+  } else {
+    steps.push('Keep this restriction in mind while completing the other requests, and ask the reviewer if a step seems to conflict with it.');
+  }
+
+  return { title: truncateTitle(capitalize(base)), explanation, steps };
+}
+
+function buildDocumentContext(units) {
+  const context = {
+    hasPositiveRewrite: false,
+    hasExplicitPush: false,
+    forbidsPush: false,
+    forbidsForcePush: false,
+  };
+
+  units.forEach(({ original, intents, constraint }) => {
+    if (!constraint) {
+      if (intents.rebase || intents.squash || intents.amend || intents.dco || intents.forcePush) {
+        context.hasPositiveRewrite = true;
+      }
+      if (intents.pushRequest) context.hasExplicitPush = true;
+      return;
+    }
+
+    const withoutForce = original.replace(
+      /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]?with[- ]?lease\b|--force(?:-with-lease)?\b/gi,
+      ' ',
+    );
+    const mentionsForce = /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]?with[- ]?lease\b|--force(?:-with-lease)?\b/i.test(original);
+    const mentionsPlainPush = /\bpush(?:es|ed|ing)?\b/i.test(withoutForce);
+    if (mentionsPlainPush) {
+      context.forbidsPush = true;
+      context.forbidsForcePush = true;
+    } else if (mentionsForce) {
+      context.forbidsForcePush = true;
+    }
+  });
+
+  return context;
+}
+
 export function analyzeFeedback(rawText) {
   const normalized = normalizeText(rawText);
-  const segments = splitIntoSegments(normalized);
+  const segments = splitIntoSegments(normalized).flatMap((segment) => splitActionClauses(segment));
   const items = [];
   const ignored = [];
+  const units = [];
 
   segments.forEach((segment) => {
     const original = cleanOriginal(segment);
@@ -1208,11 +1409,43 @@ export function analyzeFeedback(rawText) {
 
     const core = stripPoliteness(original);
     const intents = detectIntents(original, core);
+    const constraint = isProhibition(original) || isConstraint(original);
 
-    if (!core || isPraiseOnly(original, intents) || !intents.hasActionSignal) {
-      if (isPraiseOnly(original, intents) || !intents.hasActionSignal) {
-        if (PRAISE_RE.test(original) || !intents.hasActionSignal) ignored.push(original);
+    if (!constraint) {
+      if (!core || isPraiseOnly(original, intents) || !intents.hasActionSignal) {
+        if (isPraiseOnly(original, intents) || !intents.hasActionSignal) {
+          if (PRAISE_RE.test(original) || !intents.hasActionSignal) ignored.push(original);
+        }
+        return;
       }
+    }
+
+    units.push({ original, core, intents, constraint });
+  });
+
+  const context = buildDocumentContext(units);
+
+  units.forEach(({ original, core, intents, constraint }) => {
+    if (constraint) {
+      const content = buildConstraintContent(original, core, intents);
+      const category = chooseCategory(intents);
+      const id = `item-${hashString(original)}-${items.length}`;
+      items.push({
+        id,
+        original,
+        title: content.title,
+        category,
+        categoryLabel: CATEGORY_LABELS[category] || CATEGORY_LABELS.general,
+        priority: 'medium',
+        priorityLabel: PRIORITY_LABELS.medium,
+        explanation: content.explanation,
+        steps: content.steps,
+        terms: [],
+        commands: [],
+        files: extractFiles(original),
+        isActionable: true,
+        constraint: true,
+      });
       return;
     }
 
@@ -1223,8 +1456,8 @@ export function analyzeFeedback(rawText) {
     const priority = choosePriority(original, intents);
     const title = buildTitle(core, intents, original);
     const explanation = buildExplanation(core, intents, original);
-    let steps = buildSteps(core, original, intents, commands, files);
-    steps = addFinalPushStep(steps, intents);
+    let steps = buildSteps(core, original, intents, commands, files, context);
+    steps = addFinalPushStep(steps, intents, context);
 
     if (!steps.length) {
       steps = ['Make the change described in the comment, then reply on the pull request to confirm.'];
