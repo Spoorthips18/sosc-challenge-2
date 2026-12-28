@@ -926,7 +926,7 @@ function stripPoliteness(segment) {
       .replace(/^(?:i think\s+)?(?:you\s+(?:should|need to|must|can|could)|we\s+(?:need you to|would like you to))\s+/i, '')
       .replace(/^it would be (?:great|nice|good|better|helpful) if you (?:could|would)\s+/i, '')
       .replace(/^i(?:['’]d| would)\s+(?:suggest|recommend|prefer)(?:\s+that)?(?:\s+you)?\s+/i, '')
-      .replace(/^we\s+(?:prefer|require|need|would like)(?:\s+that)?(?:\s+you)?\s+/i, '')
+      .replace(/^we\s+(?:prefer|require|need|would like)(?:\s+that)?(?:\s+you)?(?:\s+to)?\s+/i, '')
       .replace(/^(?:maybe|perhaps)\s+/i, '')
       .replace(/^also\b[,:\s]*/i, '');
   }
@@ -1022,6 +1022,106 @@ function splitCorrectionClauses(text) {
   return [restoreSpans(left, tokens), restoreSpans(right, tokens)];
 }
 
+const COORDINATED_OBJECT_FILLER = new Set([
+  'a', 'an', 'and', 'also', 'for', 'from', 'in', 'into', 'it', 'its', 'of', 'on', 'onto', 'out',
+  'please', 'that', 'the', 'their', 'them', 'these', 'this', 'those', 'to', 'up', 'with', 'your',
+  'our', 'my',
+]);
+
+function normalizeActionClause(text) {
+  return stripPoliteness(stripClauseLead(text))
+    .replace(/^(?:we\s+(?:need to|should|must)|you\s+need to|i\s+(?:need to|should))\s+/i, '')
+    .trim();
+}
+
+function hasIndependentActionDetail(text) {
+  const normalized = normalizeActionClause(text);
+  const match = normalized.match(IMPERATIVE_RE);
+  if (!match) return false;
+  const remainder = normalized
+    .slice(match[0].length)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token && !COORDINATED_OBJECT_FILLER.has(token));
+  return remainder.length > 0;
+}
+
+function startsWithImperativeAction(text) {
+  return IMPERATIVE_RE.test(normalizeActionClause(text));
+}
+
+function getStructuredIntentFamilies(text) {
+  const intents = detectIntents(text, stripPoliteness(text));
+  const families = [];
+  if (
+    intents.rebase ||
+    intents.squash ||
+    intents.conflict ||
+    intents.forcePush ||
+    intents.pushRequest ||
+    intents.amend ||
+    intents.cherryPick ||
+    intents.revert ||
+    intents.commitMessage ||
+    intents.gitGeneric
+  ) {
+    families.push('git');
+  }
+  if (intents.ci) families.push('ci');
+  if (intents.lint) families.push('lint');
+  if (intents.tests) families.push('tests');
+  if (intents.docs) families.push('docs');
+  if (intents.codeComments) families.push('code-comments');
+  if (intents.dco || intents.cla || intents.prMeta) families.push('process');
+  (intents.defects || []).forEach((id) => families.push(`defect:${id}`));
+  (intents.topics || []).forEach((id) => families.push(`topic:${id}`));
+  return [...new Set(families)].sort().join('|');
+}
+
+function splitCoordinatedClauses(cleaned) {
+  if (
+    !cleaned ||
+    isProhibition(cleaned) ||
+    isConstraint(cleaned) ||
+    extractCondition(cleaned) ||
+    detectRevisionMarker(cleaned)
+  ) {
+    return [cleaned];
+  }
+
+  const { text, tokens } = protectSpans(cleaned);
+  const parts = [];
+  const conjunction = /\s+and\s+/gi;
+  let start = 0;
+  let match;
+
+  while ((match = conjunction.exec(text))) {
+    const previousProtected = text.slice(start, match.index).trim();
+    const nextStart = match.index + match[0].length;
+    const rightProtected = text.slice(nextStart).trim();
+    if (!previousProtected || !rightProtected) continue;
+
+    const previous = restoreSpans(previousProtected, tokens).trim();
+    const right = restoreSpans(rightProtected, tokens).trim();
+    if (!hasActionCue(previous)) continue;
+    if (!hasIndependentActionDetail(previous)) continue;
+    if (!startsWithImperativeAction(right)) continue;
+
+    const previousFamily = getStructuredIntentFamilies(previous);
+    const rightFamily = getStructuredIntentFamilies(right);
+    if (previousFamily && previousFamily === rightFamily) continue;
+
+    parts.push(previous);
+    start = nextStart;
+  }
+
+  if (!parts.length) return [cleaned];
+  parts.push(restoreSpans(text.slice(start).trim(), tokens));
+  return parts
+    .map((part) => part.trim().replace(/\?+$/g, '').trim())
+    .filter(Boolean);
+}
+
 function splitActionClauses(segment) {
   const cleaned = cleanOriginal(segment);
   if (!cleaned || isProhibition(cleaned)) return [segment];
@@ -1049,16 +1149,20 @@ function splitActionClauses(segment) {
     start = next;
   }
 
+  let clauses;
   if (!parts.length) {
-    return splitCorrectionClauses(cleaned).map((part) => part.trim()).filter(Boolean);
+    clauses = splitCorrectionClauses(cleaned).map((part) => part.trim()).filter(Boolean);
+  } else {
+    parts.push(restoreSpans(text.slice(start).trim(), tokens));
+    clauses = parts
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .flatMap(splitCorrectionClauses)
+      .map((part) => part.trim())
+      .filter(Boolean);
   }
-  parts.push(restoreSpans(text.slice(start).trim(), tokens));
-  return parts
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .flatMap(splitCorrectionClauses)
-    .map((part) => part.trim())
-    .filter(Boolean);
+
+  return clauses.flatMap(splitCoordinatedClauses);
 }
 
 function extractTerms(text) {

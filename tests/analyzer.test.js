@@ -632,3 +632,70 @@ test('similar but genuinely distinct requests are kept separate', () => {
     assert.ok(!/repeated|combined/i.test(item.explanation));
   });
 });
+
+test('mixed recognized and generic requests keep every explicit action actionable', () => {
+  const result = analyzeFeedback(
+    'The feature looks good overall. Please add error handling for failed API requests and avoid hardcoding the API timeout. Adding more inline comments is optional. Do not squash the commits because we need to preserve the contribution history.',
+  );
+  assert.equal(result.items.length, 4);
+  assert.deepEqual(
+    result.items.map((item) => item.category),
+    ['code', 'code', 'code', 'git'],
+  );
+  assert.deepEqual(
+    result.items.map((item) => item.priority),
+    ['medium', 'medium', 'low', 'medium'],
+  );
+
+  const [handling, timeout, comments, history] = result.items;
+  assert.match(handling.title, /error handling/i);
+  assert.match(handling.original, /error handling/i);
+  assert.ok(handling.steps.some((step) => /Make the requested change|requested change/i.test(step)));
+
+  assert.match(timeout.title, /hardcod|named constants/i);
+  assert.ok(timeout.terms.some((term) => term.id === 'hardcoded-values'));
+  assert.ok(timeout.steps.some((step) => /named constant/i.test(step)));
+
+  assert.match(comments.title, /code comments/i);
+  assert.equal(history.constraint, true);
+  assert.match(history.title, /^Do not squash/i);
+});
+
+test('paraphrased coordinated requests split without losing the request tone', () => {
+  const result = analyzeFeedback(
+    'Could you add logging for failed uploads and remove the unused import from `src/app.js`?\nWe need to add input validation for the request payload and also update the README.',
+  );
+  assert.equal(result.items.length, 4);
+  assert.deepEqual(
+    result.items.map((item) => item.category),
+    ['code', 'code', 'code', 'docs'],
+  );
+
+  const [logging, unusedImport, validation, docs] = result.items;
+  assert.match(logging.title, /^Add logging for failed uploads/i);
+  assert.ok(!/asking a question/i.test(logging.explanation));
+  assert.match(unusedImport.title, /unused import/i);
+  assert.ok(unusedImport.terms.some((term) => term.id === 'unused-import'));
+  assert.match(validation.title, /input validation/i);
+  assert.match(docs.title, /^Update the README/i);
+  result.items.forEach((item) => {
+    assert.notEqual(item.category, 'question');
+  });
+});
+
+test('shared-object and cumulative action sequences remain one item', () => {
+  const result = analyzeFeedback(
+    'Please remove and replace the deprecated helper before merging.\nPlease rebase and squash your commits.',
+  );
+  assert.equal(result.items.length, 2);
+
+  const [sharedObject, cumulative] = result.items;
+  assert.match(sharedObject.title, /^Remove and replace the deprecated helper/i);
+  assert.equal(sharedObject.priority, 'high');
+
+  assert.match(cumulative.title, /^Rebase and squash your commits/i);
+  assert.equal(cumulative.category, 'git');
+  assert.ok(cumulative.terms.some((term) => term.id === 'rebase'));
+  assert.ok(cumulative.terms.some((term) => term.id === 'squash'));
+  assert.ok(cumulative.steps.some((step) => step.includes('git rebase -i HEAD~3')));
+});
