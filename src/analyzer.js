@@ -718,7 +718,16 @@ const REQUEST_RE =
   /\b(please|pls|kindly|could you|can you|would you|will you|need to|needs to|must|should|make sure|ensure|consider|let['’]?s|i(?:['’]d| would)? (?:suggest|recommend|prefer)|we (?:prefer|require|need|would like)|required|request(?:ed|ing)? changes?|nit|todo|fixme|don['’]?t|avoid|would be (?:great|nice|better|helpful)|it would be (?:great|nice|good|better))\b/i;
 
 const IMPERATIVE_RE =
-  /^(?:also[,\s]+|and[,\s]+|then[,\s]+|finally[,\s]+)?(add|remove|delete|rename|replace|update|change|fix|move|use|run|rebase|squash|revert|amend|split|separate|extract|simplify|reduce|increase|document|explain|clarify|link|reference|reformat|format|clean|refactor|write|include|exclude|mark|check|verify|resolve|push|pull|fetch|merge|tag|bump|handle|answer|reply|address|apply|follow|ensure|make|avoid|consider|try|drop|keep|cover|rephrase|reword|shorten|expand|correct|adjust|test|validate|introduce|commit|stage|unstage)\b/i;
+  /^(?:also[,\s]+|and[,\s]+|then[,\s]+|finally[,\s]+)?(add|remove|delete|rename|replace|update|change|fix|move|use|run|rebase|squash|revert|amend|split|separate|extract|simplify|reduce|increase|document|explain|clarify|link|reference|reformat|format|clean|refactor|write|include|exclude|mark|check|verify|resolve|push|pull|fetch|merge|tag|bump|handle|answer|reply|address|apply|follow|ensure|make|avoid|consider|try|drop|keep|cover|rephrase|reword|shorten|expand|correct|adjust|test|validate|introduce|investigate|commit|stage|unstage)\b/i;
+
+const OPTIONAL_CONDITION_RE =
+  /^(?:(?:if|when)\s+(?:possible|needed|necessary|appropriate|you\b[^,;]*\b(?:can|could|have time|get a chance|want|would like)|you['’]?d like|you\s+are\s+able))\b/i;
+
+const OPTIONAL_CONDITION_TAIL_RE =
+  /^(?:possible|needed|necessary|appropriate|you\s+(?:can|could|want|would like)|you['’]?d like|you\s+are\s+able)\b/i;
+
+const REVISION_START_RE =
+  /^(actually|wait|hold on|sorry|correction|on second thought|instead|rather|for now)\b/i;
 
 const PROBLEM_RE =
   /\b(fail(?:s|ed|ing)?|error|bug|broken|conflicts?|missing|wrong|incorrect|outdated|stale|typo|vulnerab\w*|leak\w*|crash\w*|doesn['’]?t work|won['’]?t|not working|confusing|unclear|hard to (?:read|understand|follow)|doesn['’]?t match|out of date|deprecated|unexpected|behind|typeerror|referenceerror|syntaxerror|stack trace|cannot (?:read|find|resolve|load|open|access|reproduce|import|compile|build|parse|connect)|throws? (?:an? )?(?:error|exception))\b/i;
@@ -870,6 +879,8 @@ function stripPoliteness(segment) {
   text = text.replace(/^(?:looks good(?:\s+overall)?|lgtm|great work|nice work|good job|well done)\b[,.!?]*\s*/i, '');
   text = text.replace(/^(?:once|when)\s+(?:you(?:['’]re|\s+are)\s+)?(?:done|finished|ready)\s*[,;:\-—]+\s*/i, '');
   text = text.replace(/^(?:after that|afterwards|then)\b[,;:\-—]+\s*/i, '');
+  text = text.replace(/^(?:meanwhile|in the meantime|for now|for the moment)\b[,;:\-—]+\s*/i, '');
+  text = text.replace(/^(?:actually|wait|hold on|sorry|correction|on second thought|instead|rather)\b[,;:\-—]+\s*/i, '');
   text = text.replace(/^(?:also|and|then|finally|additionally)\b[,:\s]*/i, '');
   text = text.replace(/^(?:nit|nitpick)\b\s*[:,-]?\s*/i, '');
   let previous = '';
@@ -901,6 +912,55 @@ function isProhibition(text) {
 
 function isConstraint(text) {
   return CONSTRAINT_RE.test(String(text ?? ''));
+}
+
+function extractCondition(text) {
+  const trimmed = cleanOriginal(text);
+  if (!trimmed) return null;
+  if (/^(?:otherwise|if not|in that case)\b/i.test(trimmed)) {
+    return {
+      conditional: true,
+      kind: 'otherwise',
+      conditionText: '',
+      conditionPhrase: 'otherwise',
+      actionText: trimmed.replace(/^(?:otherwise|if not|in that case)\b[,;:\s-]*/i, '').trim(),
+    };
+  }
+  if (OPTIONAL_CONDITION_RE.test(trimmed)) return null;
+
+  const lead = trimmed.match(/^(if|unless|when|whenever)\b\s+([^,;.!?]{2,120}?)\s*[,;]\s*(.+)$/i);
+  if (lead) {
+    const conditionText = lead[2].trim();
+    return {
+      conditional: true,
+      kind: lead[1].toLowerCase(),
+      conditionText,
+      conditionPhrase: `${lead[1].toLowerCase()} ${conditionText}`,
+      actionText: lead[3].trim(),
+    };
+  }
+
+  const suffix = trimmed.match(/^(.*?)\s+\bif\b\s+([^,;.!?]{2,120}?)[.!?]?$/i);
+  if (suffix) {
+    const actionText = stripTrailingPunctuation(suffix[1].trim());
+    const conditionText = suffix[2].trim();
+    if (actionText && hasActionCue(actionText) && !OPTIONAL_CONDITION_TAIL_RE.test(conditionText)) {
+      return {
+        conditional: true,
+        kind: 'if',
+        conditionText,
+        conditionPhrase: `if ${conditionText}`,
+        actionText,
+      };
+    }
+  }
+
+  return null;
+}
+
+function detectRevisionMarker(text) {
+  const match = String(text ?? '').trim().match(REVISION_START_RE);
+  return match ? match[1].toLowerCase() : null;
 }
 
 function hasActionCue(text) {
@@ -1021,11 +1081,14 @@ function isStrongQuestion(core) {
   );
 }
 
-function detectIntents(rawText, core) {
-  const text = rawText.replace(/`[^`\n]*[/\\][^`\n]*`/g, ' ');
+function detectIntents(rawText, core, discourse = null) {
+  const conditional = Boolean(discourse?.conditional);
+  const scanRaw = conditional && discourse.actionText ? discourse.actionText : rawText;
+  const text = scanRaw.replace(/`[^`\n]*[/\\][^`\n]*`/g, ' ');
+  const scanCore = conditional && discourse.actionText ? stripPoliteness(discourse.actionText) : core;
   const requestSignal = REQUEST_RE.test(text);
-  const imperatives = IMPERATIVE_RE.test(core);
-  const question = detectQuestion(text, core, requestSignal);
+  const imperatives = IMPERATIVE_RE.test(scanCore);
+  const question = detectQuestion(text, scanCore, requestSignal);
   const problem = PROBLEM_RE.test(text);
   const defects = DEFECT_GUIDE.filter((defect) => defect.match.test(text)).map((defect) => defect.id);
   const topics = TOPIC_GUIDE.filter((topic) => topic.match.test(text)).map((topic) => topic.id);
@@ -1036,7 +1099,7 @@ function detectIntents(rawText, core) {
   const forcePush = /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]with[- ]lease\b/i.test(text);
   const plainPush = /\bpush(?:es|ed|ing)?\b/i.test(text) && !forcePush;
   const pushRequest =
-    plainPush && (imperatives || requestSignal || /\b(?:then|and)\s+push\b/i.test(core));
+    plainPush && (imperatives || requestSignal || /\b(?:then|and)\s+push\b/i.test(scanCore));
   const cherryPick = /\bcherry[- ]?picks?(?:ed|ing)?\b/i.test(text);
   const amend = /\bamend(?:ed|ing|s)?\b/i.test(text);
   const revert = /\brevert(?:ed|s|ing)?\b/i.test(text);
@@ -1070,7 +1133,7 @@ function detectIntents(rawText, core) {
       text,
     );
   const testFailing =
-    tests && /\b(?:fail(?:s|ed|ing)?|broken)\b/i.test(text) && !defects.includes('flaky-test');
+    tests && !conditional && /\b(?:fail(?:s|ed|ing)?|broken)\b/i.test(text) && !defects.includes('flaky-test');
   const testCoverage = tests && /\bcoverage\b/i.test(text);
   const testAdd =
     tests &&
@@ -1092,8 +1155,8 @@ function detectIntents(rawText, core) {
     /\b(?:update|change|fix|reword|shorten|expand)\s+(?:the\s+)?(?:PR |pull request )?(?:title|description)\b/i.test(text);
 
   const codeVerbs =
-    /\b(?:rename|remove|delete|replace|move|extract|simplify|refactor|split|separate|avoid|use|fix|handle|change|update|add|make|ensure|keep|drop|correct|adjust|reduce|increase|write|include|exclude|explain|clarify|link|validate|introduce)\b/i.test(
-      core,
+    /\b(?:rename|remove|delete|replace|move|extract|simplify|refactor|split|separate|avoid|use|fix|handle|change|update|add|make|ensure|keep|drop|correct|adjust|reduce|increase|write|include|exclude|explain|clarify|link|validate|introduce|investigate)\b/i.test(
+      scanCore,
     );
 
   const explicitAction = EXPLICIT_ACTION_RE.test(text);
@@ -1116,7 +1179,13 @@ function detectIntents(rawText, core) {
     requestSignal,
     imperatives,
     question,
-    questionLead: question && isStrongQuestion(core),
+    questionLead: question && isStrongQuestion(scanCore),
+    conditional,
+    conditionKind: discourse?.kind || null,
+    conditionText: discourse?.conditionText || '',
+    conditionPhrase: discourse?.conditionPhrase || '',
+    conditionAction: discourse?.actionText || '',
+    revisionMarker: discourse?.revisionMarker || null,
     problem,
     rebase,
     squash,
@@ -1255,12 +1324,21 @@ function buildTitle(core, intents, fallback) {
       .replace(/[\s.!?;:,]+$/g, ''),
   );
 
+  if (intents.conditional && cleanCore) {
+    return truncateTitle(cleanCore);
+  }
+
   if (intents.question && !hasSpecific && !intents.problem) {
     return truncateTitle(`${cleanCore}?`);
   }
 
   const startsImperative = IMPERATIVE_RE.test(cleanCore);
-  if (startsImperative && cleanCore.length <= 76 && !intents.dco) {
+  if (
+    startsImperative &&
+    cleanCore.length <= 76 &&
+    !intents.dco &&
+    !(intents.blockedKeys && intents.blockedKeys.length > 0)
+  ) {
     return truncateTitle(cleanCore);
   }
 
@@ -1321,8 +1399,7 @@ function choosePriority(text, intents) {
     /\b(blocker|blocking|must|required|request(?:ed|ing)? changes?|security|vulnerab\w*|data loss|critical|does not work|not working)\b/i.test(
       text,
     ) ||
-    intents.testFailing ||
-    intents.ci ||
+    (!intents.conditional && (intents.testFailing || intents.ci)) ||
     (intents.defects || []).some((id) => DEFECTS_BY_ID[id]?.severity === 'high') ||
     (intents.conflict && (intents.rebase || /merge conflict/i.test(text)))
   ) {
@@ -1337,6 +1414,13 @@ function choosePriority(text, intents) {
 function buildExplanation(core, intents, text = '') {
   const parts = [];
   const base = stripTrailingPunctuation(core);
+
+  if (intents.conditional) {
+    const condition = intents.conditionPhrase || 'the stated condition';
+    parts.push(
+      `This request is conditional: it applies only ${condition}. Treat the situation as hypothetical until you confirm the condition is true.`,
+    );
+  }
 
   if (intents.rebase) {
     parts.push(
@@ -1379,7 +1463,11 @@ function buildExplanation(core, intents, text = '') {
       'The reviewer wants a clearer commit message that follows the project convention, like `feat: add export button` or `fix: handle empty input`.',
     );
   }
-  if (intents.tests && !(intents.defects && intents.defects.includes('flaky-test'))) {
+  if (
+    intents.tests &&
+    !(intents.defects && intents.defects.includes('flaky-test')) &&
+    !(intents.conditional && !intents.testAdd && !intents.testCoverage && !intents.testFailing)
+  ) {
     if (intents.testFailing) {
       parts.push('An automated test is failing. Run the tests locally, fix the cause, and make sure they all pass again.');
     } else if (intents.testCoverage) {
@@ -1399,7 +1487,9 @@ function buildExplanation(core, intents, text = '') {
   }
   if (intents.ci) {
     parts.push(
-      'One of the automated checks on your pull request failed. Open the check log, find the first real error, fix it locally, and push again.',
+      intents.conditional
+        ? 'The reviewer wants you to check the CI result and handle a failing check only if the condition is true; do not assume it has already failed.'
+        : 'One of the automated checks on your pull request failed. Open the check log, find the first real error, fix it locally, and push again.',
     );
   }
   if (intents.lint) {
@@ -1468,6 +1558,15 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     : 'the file(s) mentioned in the comment';
   const renameMatch = text.match(/rename\s+`?([\w./-]+)`?\s+to\s+`?([\w./-]+)`?/i);
 
+  if (intents.conditional) {
+    const condition = intents.conditionPhrase || 'the stated condition';
+    steps.push(`Check the condition first: ${condition}.`);
+    if (intents.conditionAction) {
+      steps.push(`If the condition is true, ${lowerFirst(stripTrailingPunctuation(intents.conditionAction))}.`);
+    }
+    steps.push('If the condition is false, leave that part unchanged.');
+  }
+
   if (intents.rebase) {
     steps.push(
       `Fetch the newest project code, then replay your commits on top of it: \`git fetch ${remote} && git rebase ${remote}/${branch}\`.`,
@@ -1521,7 +1620,11 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     );
   }
 
-  if (intents.tests && !(intents.defects && intents.defects.includes('flaky-test'))) {
+  if (
+    intents.tests &&
+    !(intents.defects && intents.defects.includes('flaky-test')) &&
+    !(intents.conditional && !intents.testAdd && !intents.testCoverage && !intents.testFailing)
+  ) {
     if (intents.testFailing) {
       steps.push(
         'Find the failing test name in the PR checks or by running the test command locally.',
@@ -1544,11 +1647,18 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
   }
 
   if (intents.ci) {
-    steps.push(
-      'Open your pull request on GitHub and click "Checks" (or "Details") next to the failing check.',
-      'Scroll to the first real error in the log and note which file and command failed.',
-      'Reproduce it locally with the same command, fix the cause, and run it again until it passes.',
-    );
+    if (intents.conditional) {
+      steps.push(
+        'Check the CI result first; if it is failing, open the failing check log and note the first real error.',
+        'Reproduce and fix the failure only after the condition is confirmed, then re-run the check.',
+      );
+    } else {
+      steps.push(
+        'Open your pull request on GitHub and click "Checks" (or "Details") next to the failing check.',
+        'Scroll to the first real error in the log and note which file and command failed.',
+        'Reproduce it locally with the same command, fix the cause, and run it again until it passes.',
+      );
+    }
   }
 
   if (intents.lint) {
@@ -1636,6 +1746,7 @@ function buildSteps(core, text, intents, commands, files, context = {}) {
     intents.prMeta ||
     intents.tests ||
     intents.question ||
+    intents.conditional ||
     (intents.defects && intents.defects.length > 0) ||
     (intents.topics && intents.topics.length > 0);
 
@@ -1695,6 +1806,7 @@ function needsPush(intents) {
       intents.problem ||
       intents.imperatives ||
       intents.requestSignal ||
+      intents.conditional ||
       (intents.defects && intents.defects.length > 0) ||
       (intents.topics && intents.topics.length > 0),
   );
@@ -1716,6 +1828,7 @@ function addFinalPushStep(steps, intents, context = {}) {
     intents.lint ||
     intents.docs ||
     intents.dco ||
+    intents.conditional ||
     (intents.defects && intents.defects.length > 0) ||
     (intents.topics && intents.topics.length > 0);
   if (intents.question && !modifying) return steps;
@@ -1733,26 +1846,83 @@ function addFinalPushStep(steps, intents, context = {}) {
   return [...steps, step];
 }
 
-function detectProhibitedActions(text, intents) {
-  const actions = [];
-  const add = (condition, label) => {
-    if (condition && !actions.includes(label)) actions.push(label);
+function detectProhibitedActionDetails(text, intents) {
+  const details = [];
+  const add = (condition, key, label) => {
+    if (condition && !details.some((detail) => detail.key === key)) details.push({ key, label });
   };
-  add(intents.rebase || /\brebas(?:e|es|ed|ing)\b/i.test(text), 'rebase');
-  add(intents.squash || /\bsquash/i.test(text), 'squash');
-  add(intents.forcePush || /\bforce[- ]?push(?:ed|es|ing)?\b|--force(?:-with-lease)?\b/i.test(text), 'force-push');
-  add(intents.amend || /\bamend/i.test(text), 'amend');
-  add(intents.cherryPick || /\bcherry[- ]?pick/i.test(text), 'cherry-pick');
-  add(intents.revert || /\brevert/i.test(text), 'revert');
-  add(/\breset\b/i.test(text), 'reset');
+  add(intents.rebase || /\brebas(?:e|es|ed|ing)\b/i.test(text), 'rebase', 'rebase');
+  add(intents.squash || /\bsquash/i.test(text), 'squash', 'squash');
+  add(intents.forcePush || /\bforce[- ]?push(?:ed|es|ing)?\b|--force(?:-with-lease)?\b/i.test(text), 'forcePush', 'force-push');
+  add(intents.amend || /\bamend/i.test(text), 'amend', 'amend');
+  add(intents.cherryPick || /\bcherry[- ]?pick/i.test(text), 'cherryPick', 'cherry-pick');
+  add(intents.revert || /\brevert/i.test(text), 'revert', 'revert');
+  add(/\breset\b/i.test(text), 'reset', 'reset');
 
   const withoutForce = text.replace(
     /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]?with[- ]?lease\b|--force(?:-with-lease)?\b/gi,
     ' ',
   );
-  add(/\bpush(?:es|ed|ing)?\b/i.test(withoutForce), 'push the branch');
-  if (!actions.length) add(/\brewrite\b/i.test(text), 'rewrite the history');
-  return actions;
+  add(/\bpush(?:es|ed|ing)?\b/i.test(withoutForce), 'push', 'push the branch');
+  if (!details.length) add(/\brewrite\b/i.test(text), 'rewrite', 'rewrite the history');
+  return details;
+}
+
+function detectProhibitedActions(text, intents) {
+  return detectProhibitedActionDetails(text, intents).map((detail) => detail.label);
+}
+
+const REWRITE_ACTION_KEYS = ['rebase', 'squash', 'amend', 'forcePush', 'reset', 'cherryPick', 'revert'];
+
+function expandBlockedActionKeys(details) {
+  const keys = new Set(details.map((detail) => detail.key));
+  if (keys.has('rewrite')) REWRITE_ACTION_KEYS.forEach((key) => keys.add(key));
+  if (keys.has('push')) keys.add('forcePush');
+  return keys;
+}
+
+function getPositiveRewriteKeys(intents) {
+  const keys = [];
+  if (intents.rebase) keys.push('rebase');
+  if (intents.squash) keys.push('squash');
+  if (intents.amend) keys.push('amend');
+  if (intents.forcePush) keys.push('forcePush');
+  if (intents.pushRequest) keys.push('push');
+  if (intents.cherryPick) keys.push('cherryPick');
+  if (intents.revert) keys.push('revert');
+  return keys;
+}
+
+function hasNonRewriteSpecificIntent(intents) {
+  return Boolean(
+    intents.ci ||
+      intents.lint ||
+      intents.tests ||
+      intents.docs ||
+      intents.dco ||
+      intents.cla ||
+      intents.prMeta ||
+      intents.question ||
+      intents.conflict ||
+      intents.commitMessage ||
+      (intents.defects && intents.defects.length > 0) ||
+      (intents.topics && intents.topics.length > 0) ||
+      intents.codeVerbs,
+  );
+}
+
+function clearBlockedIntents(intents, blockedKeys) {
+  const next = { ...intents };
+  if (blockedKeys.has('rebase')) next.rebase = false;
+  if (blockedKeys.has('squash')) next.squash = false;
+  if (blockedKeys.has('amend')) next.amend = false;
+  if (blockedKeys.has('forcePush')) next.forcePush = false;
+  if (blockedKeys.has('push')) next.pushRequest = false;
+  if (blockedKeys.has('cherryPick')) next.cherryPick = false;
+  if (blockedKeys.has('revert')) next.revert = false;
+  next.blockedKeys = [...blockedKeys];
+  next.hasActionSignal = true;
+  return next;
 }
 
 function joinOrParts(parts) {
@@ -1762,19 +1932,33 @@ function joinOrParts(parts) {
   return `${parts.slice(0, -1).join(', ')}, or ${parts[parts.length - 1]}`;
 }
 
-function buildConstraintContent(text, core, intents) {
+function buildConstraintContent(text, core, intents, options = {}) {
   const base = stripTrailingPunctuation(core) || stripTrailingPunctuation(text) || 'keep this restriction';
   const actions = detectProhibitedActions(text, intents);
   const actionsText = joinOrParts(actions);
-  const explanation = actions.length
+  const approvalGate = /\buntil\b[^.!?]*\b(?:confirm\w*|approv\w*|authoriz\w*|permission|sign[- ]?off|rewritten)\b/i.test(
+    text,
+  );
+  let explanation = actions.length
     ? `This is a restriction from the reviewer: do not ${actionsText}. Leave that part of the branch unchanged while you handle the other requests.`
     : `This is a restriction from the reviewer, not a step to run: ${lowerFirst(base)}. Follow it while you handle the other requests.`;
+  if (options.superseded?.length) {
+    explanation += ` This revision replaces an earlier request for the same action; keep it on hold instead of doing both.`;
+  }
+  if (approvalGate) {
+    explanation += ` This is a temporary hold: do not ${actions.length ? actionsText : 'make that change'} until the required confirmation is given.`;
+  }
 
   const steps = [];
   if (actions.length) {
     steps.push(`Do not ${actionsText} as part of this request.`);
   } else {
     steps.push(`Do not make a change that breaks this restriction: ${lowerFirst(base)}.`);
+  }
+  if (approvalGate) {
+    steps.push(
+      `Wait for the approval or confirmation described in the comment before doing that action; while waiting, do not rewrite history or force-push.`,
+    );
   }
   if (
     /\bhistory|commits?\b/i.test(text) &&
@@ -1796,9 +1980,12 @@ function buildDocumentContext(units) {
     hasExplicitPush: false,
     forbidsPush: false,
     forbidsForcePush: false,
+    blockedActions: new Set(),
   };
 
-  units.forEach(({ original, intents, constraint }) => {
+  units.forEach((unit) => {
+    const { original, intents, constraint } = unit;
+    if (unit.attachedTo != null || unit.suppressed) return;
     if (!constraint) {
       if (intents.rebase || intents.squash || intents.amend || intents.dco || intents.forcePush) {
         context.hasPositiveRewrite = true;
@@ -1806,17 +1993,16 @@ function buildDocumentContext(units) {
       if (intents.pushRequest) context.hasExplicitPush = true;
       return;
     }
+    if (intents.conditional) return;
 
-    const withoutForce = original.replace(
-      /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]?with[- ]?lease\b|--force(?:-with-lease)?\b/gi,
-      ' ',
-    );
-    const mentionsForce = /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]?with[- ]?lease\b|--force(?:-with-lease)?\b/i.test(original);
-    const mentionsPlainPush = /\bpush(?:es|ed|ing)?\b/i.test(withoutForce);
-    if (mentionsPlainPush) {
+    const details = detectProhibitedActionDetails(original, intents);
+    const keys = expandBlockedActionKeys(details);
+    keys.forEach((key) => context.blockedActions.add(key));
+    if (keys.has('push')) {
       context.forbidsPush = true;
       context.forbidsForcePush = true;
-    } else if (mentionsForce) {
+    }
+    if (['forcePush', 'rebase', 'squash', 'amend', 'rewrite', 'reset', 'cherryPick', 'revert'].some((key) => keys.has(key))) {
       context.forbidsForcePush = true;
     }
   });
@@ -1830,32 +2016,111 @@ export function analyzeFeedback(rawText) {
   const items = [];
   const ignored = [];
   const units = [];
+  let unitIndex = 0;
+  let lastConditional = null;
 
   segments.forEach((segment) => {
     const original = cleanOriginal(segment);
     if (!original || original.length < 3) return;
 
     const core = stripPoliteness(original);
-    const intents = detectIntents(original, core);
+    const condition = extractCondition(original);
+    const discourse = {
+      ...(condition || {}),
+      conditional: Boolean(condition),
+      revisionMarker: detectRevisionMarker(original),
+    };
     const constraint = isProhibition(original) || isConstraint(original);
+    const intents = detectIntents(original, core, discourse);
 
     if (!constraint) {
       if (!core || isPraiseOnly(original, intents) || !intents.hasActionSignal) {
         if (isPraiseOnly(original, intents) || !intents.hasActionSignal) {
           if (PRAISE_RE.test(original) || !intents.hasActionSignal) ignored.push(original);
         }
+        lastConditional = null;
         return;
       }
     }
 
-    units.push({ original, core, intents, constraint });
+    const unit = {
+      index: unitIndex,
+      original,
+      core,
+      intents,
+      constraint,
+      discourse,
+      attachedBranches: [],
+    };
+    unitIndex += 1;
+
+    if (discourse.conditional && discourse.kind === 'otherwise' && lastConditional) {
+      unit.attachedTo = lastConditional.index;
+      lastConditional.attachedBranches.push(unit);
+      units.push(unit);
+      return;
+    }
+
+    units.push(unit);
+    if (discourse.conditional && discourse.kind !== 'otherwise') {
+      lastConditional = unit;
+    } else if (!discourse.conditional) {
+      lastConditional = null;
+    }
+  });
+
+  const constraintEntries = units
+    .filter((unit) => unit.constraint && unit.attachedTo == null && !unit.intents.conditional)
+    .map((unit) => ({
+      unit,
+      keys: expandBlockedActionKeys(detectProhibitedActionDetails(unit.original, unit.intents)),
+    }));
+
+  units.forEach((unit) => {
+    if (unit.constraint || unit.attachedTo != null) return;
+    const positiveKeys = getPositiveRewriteKeys(unit.intents);
+    if (!positiveKeys.length) return;
+
+    const blockedKeys = new Set();
+    const blockers = [];
+    constraintEntries.forEach((entry) => {
+      if (entry.unit.index <= unit.index) return;
+      if (!positiveKeys.some((key) => entry.keys.has(key))) return;
+      blockers.push(entry.unit);
+      positiveKeys.forEach((key) => {
+        if (entry.keys.has(key)) blockedKeys.add(key);
+      });
+    });
+    if (!blockedKeys.size) return;
+
+    const remainingKeys = positiveKeys.filter((key) => !blockedKeys.has(key));
+    if (!remainingKeys.length && !hasNonRewriteSpecificIntent(unit.intents)) {
+      unit.suppressed = true;
+      blockers.forEach((blocker) => {
+        if (!blocker.supersededUnits) blocker.supersededUnits = [];
+        blocker.supersededUnits.push(unit);
+      });
+      return;
+    }
+
+    unit.intents = clearBlockedIntents(unit.intents, blockedKeys);
+    unit.blockedKeys = [...blockedKeys];
+    blockers.forEach((blocker) => {
+      if (!blocker.supersededUnits) blocker.supersededUnits = [];
+      if (!blocker.supersededUnits.includes(unit)) blocker.supersededUnits.push(unit);
+    });
   });
 
   const context = buildDocumentContext(units);
 
-  units.forEach(({ original, core, intents, constraint }) => {
+  units.forEach((unit) => {
+    if (unit.attachedTo != null || unit.suppressed) return;
+    const { original, core, intents, constraint } = unit;
+
     if (constraint) {
-      const content = buildConstraintContent(original, core, intents);
+      const content = buildConstraintContent(original, core, intents, {
+        superseded: unit.supersededUnits,
+      });
       const category = chooseCategory(intents);
       const id = `item-${hashString(original)}-${items.length}`;
       items.push({
@@ -1883,8 +2148,53 @@ export function analyzeFeedback(rawText) {
     const category = chooseCategory(intents);
     const priority = choosePriority(original, intents);
     const title = buildTitle(core, intents, original);
-    const explanation = buildExplanation(core, intents, original);
+    let explanation = buildExplanation(core, intents, original);
     let steps = buildSteps(core, original, intents, commands, files, context);
+
+    const attachedNotes = [];
+    const attachedSteps = [];
+    (unit.attachedBranches || []).forEach((branch) => {
+      const parentCondition = intents.conditionText || intents.conditionPhrase || 'the earlier condition';
+      if (branch.constraint) {
+        const branchBase =
+          stripTrailingPunctuation(branch.discourse?.actionText || '') ||
+          stripTrailingPunctuation(branch.core) ||
+          stripTrailingPunctuation(branch.original);
+        attachedNotes.push(
+          `The reviewer also added an "otherwise" branch: when the condition "${parentCondition}" is not true, ${lowerFirst(branchBase)}.`,
+        );
+        attachedSteps.push(`If the condition "${parentCondition}" is not true, ${lowerFirst(branchBase)}.`);
+      } else {
+        const branchAction = branch.discourse?.actionText || branch.original;
+        const branchCommands = extractCommands(branch.original);
+        const branchFiles = extractFiles(branch.original);
+        attachedNotes.push(
+          `The reviewer also added an "otherwise" branch for when the condition "${parentCondition}" is not true: ${stripTrailingPunctuation(branchAction)}.`,
+        );
+        const branchIntents = {
+          ...branch.intents,
+          conditional: false,
+          conditionKind: null,
+          conditionText: '',
+          conditionPhrase: '',
+          conditionAction: '',
+        };
+        const branchCore = stripPoliteness(branchAction);
+        const branchExplanation = buildExplanation(branchCore, branchIntents, branch.original);
+        const branchSteps = buildSteps(
+          branchCore,
+          branchAction,
+          branchIntents,
+          branchCommands,
+          branchFiles,
+          context,
+        );
+        if (branchExplanation) attachedNotes.push(branchExplanation);
+        attachedSteps.push(...branchSteps);
+      }
+    });
+    if (attachedNotes.length) explanation = `${explanation} ${attachedNotes.join(' ')}`;
+    if (attachedSteps.length) steps = [...steps, ...attachedSteps];
     steps = addFinalPushStep(steps, intents, context);
 
     if (!steps.length) {

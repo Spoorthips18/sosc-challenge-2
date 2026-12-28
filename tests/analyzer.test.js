@@ -398,6 +398,121 @@ test('loop query feedback maps to N+1 guidance without requiring the literal ter
   assert.ok(result.glossary.some((entry) => entry.id === 'n-plus-one'));
 });
 
+test('conditional instructions keep conditions and link otherwise branches', () => {
+  const result = analyzeFeedback(
+    'If the CI tests fail, investigate the failure and fix the underlying issue. Otherwise, do not modify the test files. Only update the README if the API behavior has changed.',
+  );
+  assert.equal(result.items.length, 2);
+
+  const [ci, docs] = result.items;
+  assert.ok(!ci.constraint);
+  assert.equal(ci.priority, 'medium');
+  assert.match(ci.title, /^If the CI tests fail/i);
+  assert.match(ci.explanation, /conditional/i);
+  assert.match(ci.explanation, /hypothetical/i);
+  assert.ok(!/An automated test is failing|One of the automated checks.*failed/i.test(ci.explanation));
+  assert.ok(ci.steps.some((step) => /Check the condition first: if the CI tests fail/i.test(step)));
+  assert.ok(ci.steps.some((step) => /If the condition is true, investigate the failure and fix the underlying issue/i.test(step)));
+  assert.ok(ci.steps.some((step) => /"the CI tests fail" is not true, do not modify the test files/i.test(step)));
+  assert.ok(!result.items.some((item) => /^Otherwise/i.test(item.title)));
+  assert.ok(!ci.steps.some((step) => /^Otherwise/i.test(step)));
+
+  assert.match(docs.title, /Only update the README if the API behavior has changed/i);
+  assert.equal(docs.priority, 'medium');
+  assert.ok(docs.steps.some((step) => /Check the condition first: if the API behavior has changed/i.test(step)));
+  assert.ok(docs.terms.some((term) => term.id === 'docs'));
+});
+
+test('paraphrased conditional requests still bind if-not branches', () => {
+  const result = analyzeFeedback(
+    'When the build breaks, find the first error and repair it. If not, do not change the configuration files. Update the changelog only if the public API changes.',
+  );
+  assert.equal(result.items.length, 2);
+
+  const [build, changelog] = result.items;
+  assert.match(build.title, /^When the build breaks/i);
+  assert.match(build.explanation, /conditional/i);
+  assert.ok(
+    build.steps.some((step) =>
+      /"the build breaks" is not true, do not change the configuration files/i.test(step),
+    ),
+  );
+  assert.match(changelog.title, /Update the changelog only if the public API changes/i);
+  assert.ok(changelog.steps.some((step) => /Check the condition first: if the public API changes/i.test(step)));
+});
+
+test('later revisions retract conflicting rewrite requests and block force-push guidance', () => {
+  const result = analyzeFeedback(
+    'Please rebase your branch onto main. Actually, do not rebase it until the maintainer confirms that the existing commit history can be rewritten. For now, only fix the lint errors and update the README.',
+  );
+  assert.equal(result.items.length, 2);
+  assert.ok(!result.items.some((item) => !item.constraint && /rebase/i.test(item.title)));
+
+  const constraint = result.items.find((item) => item.constraint);
+  assert.ok(constraint);
+  assert.match(constraint.title, /^Do not rebase/i);
+  assert.ok(!/actually/i.test(constraint.title));
+  assert.match(constraint.explanation, /temporary hold|confirmation/i);
+  assert.ok(constraint.steps.some((step) => /Wait for the approval or confirmation/i.test(step)));
+
+  const remaining = result.items.find((item) => !item.constraint);
+  assert.ok(remaining);
+  assert.match(remaining.title, /lint/i);
+  assert.match(remaining.title, /documentation/i);
+  assert.ok(remaining.terms.some((term) => term.id === 'lint'));
+  assert.ok(remaining.terms.some((term) => term.id === 'docs'));
+
+  const allSteps = result.items.map((item) => item.steps.join(' ')).join(' ');
+  assert.ok(!/git fetch|git rebase|--force-with-lease/i.test(allSteps));
+});
+
+test('paraphrased revisions hold conflicting actions and keep other work', () => {
+  const result = analyzeFeedback(
+    "Please squash your commits onto main. Wait, don't squash anything until the lead approves the history rewrite. Meanwhile, fix the lint errors.",
+  );
+  assert.equal(result.items.length, 2);
+  assert.ok(!result.items.some((item) => !item.constraint && /squash/i.test(item.title)));
+
+  const constraint = result.items.find((item) => item.constraint);
+  assert.ok(constraint);
+  assert.match(constraint.title, /don't squash|do not squash/i);
+  assert.ok(!/^wait/i.test(constraint.title));
+  assert.match(constraint.explanation, /temporary hold|confirmation/i);
+
+  const lint = result.items.find((item) => !item.constraint);
+  assert.ok(lint);
+  assert.match(lint.title, /lint/i);
+  assert.ok(lint.steps.some((step) => /lint\/format command/i.test(step)));
+
+  const allSteps = result.items.map((item) => item.steps.join(' ')).join(' ');
+  assert.ok(!/git rebase -i|--force-with-lease/i.test(allSteps));
+});
+
+test('a blocked rewrite is removed without dropping unrelated work in the same sentence', () => {
+  const result = analyzeFeedback(
+    'Please rebase the branch and update the README. Actually, do not rebase it until the maintainer approves.',
+  );
+  assert.equal(result.items.length, 2);
+
+  const docs = result.items.find((item) => !item.constraint);
+  assert.ok(docs);
+  assert.ok(!/rebase/i.test(docs.title));
+  assert.ok(!/rebase/i.test(docs.explanation));
+  assert.ok(!docs.steps.some((step) => /git fetch|git rebase|--force-with-lease/i.test(step)));
+  assert.ok(docs.terms.some((term) => term.id === 'docs'));
+  assert.ok(result.items.some((item) => item.constraint && /rebase/i.test(item.title)));
+});
+
+test('optional if-possible phrasing is not treated as a hypothetical condition', () => {
+  const result = analyzeFeedback('Update the README if possible.');
+  assert.equal(result.items.length, 1);
+  const item = result.items[0];
+
+  assert.equal(item.priority, 'low');
+  assert.ok(!/conditional|hypothetical/i.test(item.explanation));
+  assert.ok(!item.steps.some((step) => /Check the condition first/i.test(step)));
+});
+
 test('summary highlights must-fix items and themes', () => {
   const result = analyzeFeedback(GIT_SAMPLE);
   assert.equal(result.summary.total, 4);
