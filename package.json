@@ -1,0 +1,11 @@
+{
+  "name": "plainpr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turn technical pull request feedback into plain-language explanations and an actionable checklist.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

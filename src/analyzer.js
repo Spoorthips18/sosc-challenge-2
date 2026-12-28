@@ -1,0 +1,1303 @@
+const CATEGORY_LABELS = {
+  git: 'Git workflow',
+  ci: 'Checks & CI',
+  testing: 'Tests',
+  style: 'Code style',
+  docs: 'Documentation',
+  process: 'PR process',
+  question: 'Question',
+  code: 'Code change',
+  general: 'General',
+};
+
+const PRIORITY_LABELS = {
+  high: 'Must fix',
+  medium: 'Should do',
+  low: 'Nice to have',
+};
+
+const CATEGORY_THEMES = {
+  git: 'Git workflow',
+  ci: 'CI checks',
+  testing: 'tests',
+  style: 'code style',
+  docs: 'documentation',
+  process: 'PR housekeeping',
+  question: 'reviewer questions',
+  code: 'code changes',
+  general: 'general feedback',
+};
+
+export const GLOSSARY = [
+  {
+    id: 'pr',
+    term: 'PR / pull request',
+    match: /\b(?:PRs?|pull requests?)\b/i,
+    meaning:
+      'A request to merge your branch into the project. It is where reviewers read your changes and leave comments.',
+    howTo:
+      'Open the "Pull requests" tab on GitHub or GitLab to see comments, checks, and the merge button.',
+  },
+  {
+    id: 'commit',
+    term: 'commit',
+    match: /\bcommits?\b/i,
+    meaning:
+      'A saved snapshot of your changes with a short message, like a checkpoint in your work.',
+    howTo:
+      'Use `git status` to see changed files, then `git add <file>` and `git commit -m "your message"`.',
+  },
+  {
+    id: 'commit-message',
+    term: 'commit message',
+    match: /\bcommit messages?\b/i,
+    meaning:
+      'The short description attached to a commit. Good messages say what changed and why, e.g. `fix: handle empty input`.',
+    howTo:
+      'See your latest message with `git log -1`. Fix it with `git commit --amend` and write a clear, conventional message.',
+  },
+  {
+    id: 'conventional-commits',
+    term: 'Conventional Commits',
+    match: /\bconventional commits?\b/i,
+    meaning:
+      'A naming format for commit messages and PR titles like `feat: add export button` or `fix: correct typo`.',
+    howTo:
+      'Start the title with the type (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`), then a colon and a short summary.',
+  },
+  {
+    id: 'branch',
+    term: 'branch',
+    match: /\bbranch(?:es)?\b/i,
+    meaning:
+      'A separate line of work, so your changes do not touch the main project until they are reviewed.',
+    howTo:
+      'Check where you are with `git branch --show-current`. Create a new one with `git switch -c my-fix`.',
+  },
+  {
+    id: 'rebase',
+    term: 'rebase',
+    match: /\brebas(?:e|es|ed|ing)\b/i,
+    meaning:
+      'Move your commits so they sit on top of the newest version of the main branch, as if you wrote them today.',
+    howTo:
+      'Fetch the latest code, then run `git rebase upstream/main` on your branch. Resolve any conflicts and push with `git push --force-with-lease`.',
+  },
+  {
+    id: 'merge-conflict',
+    term: 'merge conflict',
+    match: /\bmerge[- ]?conflicts?\b|\bconflicts?\b/i,
+    meaning:
+      'Git found two different edits to the same lines and needs you to choose which version to keep.',
+    howTo:
+      'Open the file, look for markers like `<<<<<<<`, `=======`, `>>>>>>>`, keep the correct lines, delete the markers, then `git add <file>` and continue.',
+  },
+  {
+    id: 'squash',
+    term: 'squash',
+    match: /\bsquash(?:ed|es|ing)?\b/i,
+    meaning:
+      'Combine several small commits into one tidy commit, so the project history is easier to read.',
+    howTo:
+      'Run `git rebase -i HEAD~3` (replace 3 with your commit count), change `pick` to `squash` on the extra commits, save, then `git push --force-with-lease`.',
+  },
+  {
+    id: 'force-push',
+    term: 'force-push',
+    match: /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]?with[- ]?lease\b/i,
+    meaning:
+      'Replace the branch history on GitHub after you rewrite commits. `--force-with-lease` is the safer version because it stops if someone else pushed first.',
+    howTo: 'Run `git push --force-with-lease` instead of `git push --force`.',
+  },
+  {
+    id: 'push',
+    term: 'push',
+    match: /\bpush(?:ed|es|ing)?\b/i,
+    meaning: 'Send your local commits to GitHub or GitLab so the reviewer can see them.',
+    howTo: 'Run `git push` (or `git push -u origin <branch>` the first time).',
+  },
+  {
+    id: 'fetch-pull',
+    term: 'fetch / pull',
+    match: /\b(?:fetch(?:ed|es|ing)?|pull(?!\s+requests?)(?:ed|s|ing)?)\b/i,
+    meaning:
+      'Download new changes from the remote repository. `fetch` downloads them; `pull` downloads and merges them.',
+    howTo: 'Run `git fetch upstream` to update your view of the main project.',
+  },
+  {
+    id: 'upstream',
+    term: 'upstream',
+    match: /\bupstream\b/i,
+    meaning:
+      'The original project repository you forked from. Contributors usually call it `upstream` and their own copy `origin`.',
+    howTo:
+      'Check your remotes with `git remote -v`. Add the original repo with `git remote add upstream <url>` if it is missing.',
+  },
+  {
+    id: 'fork',
+    term: 'fork',
+    match: /\bfork(?:ed|s|ing)?\b/i,
+    meaning:
+      'Your own copy of someone else\'s repository where you can make changes before proposing them back.',
+    howTo: 'Use the "Fork" button on GitHub, then clone your fork and add the original repo as `upstream`.',
+  },
+  {
+    id: 'remote',
+    term: 'remote',
+    match: /\bremotes?\b/i,
+    meaning:
+      'A saved nickname for a repository hosted online, such as `origin` (your fork) or `upstream` (the main project).',
+    howTo: 'List them with `git remote -v`.',
+  },
+  {
+    id: 'cherry-pick',
+    term: 'cherry-pick',
+    match: /\bcherry[- ]?picks?(?:ed|ing)?\b/i,
+    meaning: 'Copy one specific commit from another branch onto your current branch.',
+    howTo: 'Run `git cherry-pick <commit-hash>`; resolve conflicts if any appear.',
+  },
+  {
+    id: 'stash',
+    term: 'stash',
+    match: /\bstash(?:ed|es|ing)?\b/i,
+    meaning: 'Temporarily set aside uncommitted changes so you can switch branches or pull safely.',
+    howTo: 'Save with `git stash push -m "work in progress"` and restore with `git stash pop`.',
+  },
+  {
+    id: 'amend',
+    term: 'amend',
+    match: /\bamend(?:ed|ing|s)?\b/i,
+    meaning: 'Edit your most recent commit — its message or the files inside it — instead of making a new one.',
+    howTo: 'Run `git add <file>` if needed, then `git commit --amend`, then `git push --force-with-lease`.',
+  },
+  {
+    id: 'revert',
+    term: 'revert',
+    match: /\brevert(?:ed|s|ing)?\b/i,
+    meaning: 'Undo a commit safely by creating a new commit that does the opposite. It does not rewrite history.',
+    howTo: 'Find the hash with `git log --oneline`, then run `git revert <hash>`.',
+  },
+  {
+    id: 'reset',
+    term: 'reset',
+    match: /\bgit reset\b|\breset(?:ting)?\b/i,
+    meaning: 'Move your branch pointer back to an earlier commit. It can discard work, so use it carefully.',
+    howTo: 'Prefer `git reset --soft <commit>` to keep your changes. Avoid `--hard` unless you are sure.',
+  },
+  {
+    id: 'draft',
+    term: 'draft PR / WIP',
+    match: /\bdraft (?:PR|pull request)\b|\bWIP\b|\bwork in progress\b|\bmark .* ready\b/i,
+    meaning:
+      'A pull request marked as work-in-progress. It can be reviewed informally but is not ready to merge yet.',
+    howTo: 'Click "Ready for review" on the PR page when you want a full review.',
+  },
+  {
+    id: 'ci',
+    term: 'CI / checks',
+    match:
+      /\bCI\b|\b(?:status|automated|failing|failed|required|passing) checks?\b|\bchecks? (?:are |is )?(?:failing|failed|passing|pending)\b|\bpipeline\b|\bGitHub Actions\b|\bworkflow\b/i,
+    meaning:
+      'Automated jobs that run on every push — tests, linting, build steps — and report pass or fail next to your PR.',
+    howTo:
+      'On your PR page, click "Checks" or "Details" on the failed job, read the first real error, fix it locally, and push.',
+  },
+  {
+    id: 'lint',
+    term: 'lint / linter',
+    match: /\blint(?:er|ing|s)?\b|\bESLint\b|\bRuff\b|\bFlake8\b|\bpylint\b|\bclippy\b/i,
+    meaning: 'A tool that automatically checks your code for style problems and likely mistakes.',
+    howTo: 'Run the project\'s lint command (check `package.json`, `Makefile`, or `CONTRIBUTING.md`), then fix what it reports.',
+  },
+  {
+    id: 'formatting',
+    term: 'formatting',
+    match: /\bformat(?:ter|ting|ted)?\b|\bPrettier\b|\bblack\b|\bgofmt\b|\bcode style\b/i,
+    meaning: 'How code is laid out (spacing, quotes, line length) so every file looks consistent.',
+    howTo: 'Run the formatter, such as `npx prettier --write .` or `ruff format .`, then commit the result.',
+  },
+  {
+    id: 'tests',
+    term: 'tests',
+    match:
+      /\b(?:unit|integration|regression|automated|failing)?\s?tests?\b|\btesting\b|\btest suite\b|\bcoverage\b|\bedge cases?\b|\bregressions?\b|\bpytest\b|\bjest\b|\bvitest\b/i,
+    meaning:
+      'Automated checks that prove your code works. A unit test checks one small piece; an integration test checks pieces working together.',
+    howTo: 'Find the test folder near your code, add or update a test, and run the project\'s test command (often `npm test` or `pytest`).',
+  },
+  {
+    id: 'edge-case',
+    term: 'edge case',
+    match: /\bedge cases?\b/i,
+    meaning: 'An unusual input or situation that is easy to forget, such as empty values or very large numbers.',
+    howTo: 'Think of the boundary inputs for your code and add a test for each one.',
+  },
+  {
+    id: 'coverage',
+    term: 'test coverage',
+    match: /\btest coverage\b|\bcoverage\b/i,
+    meaning: 'The share of your code that automated tests actually run through. Higher coverage means fewer untested paths.',
+    howTo: 'Run tests with coverage enabled, find uncovered lines, and add tests for the important ones.',
+  },
+  {
+    id: 'regression',
+    term: 'regression',
+    match: /\bregressions?\b/i,
+    meaning: 'A bug that reappears after it was fixed, or a new change accidentally breaking old behavior.',
+    howTo: 'Add a test that reproduces the old problem so it can never silently return.',
+  },
+  {
+    id: 'docstring',
+    term: 'docstring',
+    match: /\bdocstrings?\b/i,
+    meaning: 'A short description written right inside a function or class explaining what it does and what its inputs mean.',
+    howTo: 'Add a comment block under the function definition describing purpose, arguments, and return value.',
+  },
+  {
+    id: 'docs',
+    term: 'README / docs',
+    match: /\bREADME(?:\.md)?\b|\bdocs?\b|\bdocumentation\b/i,
+    meaning: 'The written guides that explain how to install and use the project.',
+    howTo: 'Open the README or docs page mentioned, update the outdated part, and preview it to check formatting.',
+  },
+  {
+    id: 'changelog',
+    term: 'changelog',
+    match: /\bchange ?log\b/i,
+    meaning: 'A file listing notable changes in each release, usually in a `CHANGELOG.md` file.',
+    howTo: 'Add a one-line bullet under the upcoming or "Unreleased" section describing your change.',
+  },
+  {
+    id: 'refactor',
+    term: 'refactor',
+    match: /\brefactor(?:ed|ing|s)?\b/i,
+    meaning: 'Reorganise code to make it clearer without changing what it does.',
+    howTo: 'Make small, safe changes and run the tests after each one to prove behavior stayed the same.',
+  },
+  {
+    id: 'dead-code',
+    term: 'dead code',
+    match: /\bdead code\b|\bunused (?:code|variable|import|function|parameter)\b/i,
+    meaning: 'Code that is never used or reached. It makes the project harder to understand.',
+    howTo: 'Delete the unused code, then run tests and lint to make sure nothing breaks.',
+  },
+  {
+    id: 'naming',
+    term: 'naming convention',
+    match: /\bsnake_case\b|\bcamelCase\b|\bPascalCase\b|\bkebab-case\b|\bnaming convention\b/i,
+    meaning: 'The agreed style for names, like `snake_case` in Python or `camelCase` in JavaScript.',
+    howTo: 'Rename the item to match the surrounding code, and update every place it is used.',
+  },
+  {
+    id: 'dependency',
+    term: 'dependency',
+    match: /\bdependenc(?:y|ies)\b|\blockfile\b|\bpackage-lock\b|\brequirements\.txt\b/i,
+    meaning: 'An outside package your project needs. The lockfile records the exact versions that were installed.',
+    howTo: 'Install with the project\'s package manager and commit the updated lockfile if dependencies changed.',
+  },
+  {
+    id: 'dco',
+    term: 'DCO / sign-off',
+    match: /\bDCO\b|\bsign[- ]?off(?:ed)?\b|\bSigned-off-by\b/i,
+    meaning:
+      'A line added to each commit saying you wrote the code and may share it. Many open-source projects require it.',
+    howTo: 'Run `git commit --amend --signoff --no-edit` for the last commit (or `git rebase --signoff` for several), then `git push --force-with-lease`.',
+  },
+  {
+    id: 'cla',
+    term: 'CLA',
+    match: /\bCLA\b|\bContributor License Agreement\b/i,
+    meaning: 'A one-time form some projects ask contributors to sign before accepting their code.',
+    howTo: 'Open the link in the PR check or contributing guide, sign in, and submit the form.',
+  },
+  {
+    id: 'nit',
+    term: 'nit',
+    match: /\bnit\b|\bnitpick\b/i,
+    meaning: 'A tiny, optional suggestion. It is nice to fix, but it will not block your PR.',
+    howTo: 'Fix it if it is quick; otherwise reply politely and the reviewer can decide.',
+  },
+  {
+    id: 'lgtm',
+    term: 'LGTM',
+    match: /\bLGTM\b|\blooks good to me\b/i,
+    meaning: '"Looks good to me" — the reviewer approves the change.',
+    howTo: 'If there are no other requests, wait for the merge or say thank you.',
+  },
+  {
+    id: 'ptal',
+    term: 'PTAL',
+    match: /\bPTAL\b/i,
+    meaning: '"Please take another look" — the reviewer wants you to re-check the updated PR.',
+    howTo: 'Looks at the new comments and changes on the PR page.',
+  },
+  {
+    id: 'bikeshed',
+    term: 'bikeshedding',
+    match: /\bbikeshed(?:ding)?\b/i,
+    meaning: 'Spending too much time debating small details. Usually a gentle nudge to keep things simple.',
+    howTo: 'Keep the change minimal and follow the project\'s existing style.',
+  },
+  {
+    id: 'semver',
+    term: 'semver / version bump',
+    match: /\bsemver\b|\bsemantic versioning\b|\bversion bump\b/i,
+    meaning:
+      'A versioning scheme like `1.4.2`. A patch fixes bugs, a minor version adds features, and a major version breaks compatibility.',
+    howTo: 'Update the version number in the project\'s manifest and note it in the changelog if asked.',
+  },
+  {
+    id: 'type-hints',
+    term: 'type hints',
+    match: /\btype hints?\b|\btype annotations?\b|\btyping\b/i,
+    meaning: 'Labels that say what type of value a function expects and returns, such as `str` or `int`.',
+    howTo: 'Add annotations to the function signature, e.g. `def greet(name: str) -> str:`.',
+  },
+];
+
+const SUPPRESS_TERMS = {
+  push: ['force-push'],
+  commit: ['commit-message', 'squash', 'conventional-commits'],
+  docs: ['docstring', 'changelog'],
+  lint: ['formatting'],
+  branch: ['rebase'],
+};
+
+const REQUEST_RE =
+  /\b(please|pls|kindly|could you|can you|would you|will you|need to|needs to|must|should|make sure|ensure|consider|let['’]?s|i(?:['’]d| would)? (?:suggest|recommend|prefer)|we (?:prefer|require|need|would like)|required|request(?:ed|ing)? changes?|nit|todo|fixme|don['’]?t|avoid|would be (?:great|nice|better|helpful)|it would be (?:great|nice|good|better))\b/i;
+
+const IMPERATIVE_RE =
+  /^(?:also[,\s]+|and[,\s]+|then[,\s]+|finally[,\s]+)?(add|remove|delete|rename|replace|update|change|fix|move|use|run|rebase|squash|revert|amend|split|extract|simplify|reduce|increase|document|explain|clarify|link|reference|reformat|format|clean|refactor|write|include|exclude|mark|check|verify|resolve|push|pull|fetch|merge|tag|bump|handle|answer|reply|address|apply|follow|ensure|make|avoid|consider|try|drop|keep|cover|rephrase|reword|shorten|expand|correct|adjust|test|commit|stage|unstage)\b/i;
+
+const PROBLEM_RE =
+  /\b(fail(?:s|ed|ing)?|error|bug|broken|conflicts?|missing|wrong|incorrect|outdated|stale|typo|vulnerab\w*|leak\w*|crash\w*|doesn['’]?t work|won['’]?t|not working|confusing|unclear|hard to (?:read|understand|follow)|doesn['’]?t match|out of date|deprecated|unexpected|behind)\b/i;
+
+const EXPLICIT_ACTION_RE =
+  /\b(?:rename|remove|delete|rebase|squash|amend|cherry[- ]?pick|force[- ]?push|force[- ]with[- ]lease|dco|sign[- ]?off|cla)\b|\b(?:update|fix|add|write|remove|delete|change|reword|shorten|expand)\s+(?:the\s+|a\s+|an\s+|this\s+|your\s+)?(?:readme|docs?|documentation|docstring|tests?|unit tests?|changelog|pr|pull request|title|description|body|commit message|dead code|unused code|coverage|regression case|edge case|entry|comment)\b|\b(?:add|write|include|need|needs|missing|require)\b[^.]{0,40}\btests?\b/i;
+
+const PRAISE_RE =
+  /^(?:thanks|thank you|thx|looks good|lgtm|great|nice|awesome|good job|well done|love (?:this|it)|appreciate|cheers|perfect|fantastic|excellent|👍|🎉|🙌)\b/i;
+
+const QUESTION_START_RE =
+  /^(?:why|how|what|where|when|which|who|did you|do you|does |is |are |should we|can you explain|could you explain|what['’]s)\b/i;
+
+const CODE_TOKEN_RE = /`([^`\n]+)`/g;
+const COMMAND_RE =
+  /^(?:git|npm|npx|yarn|pnpm|pip|pip3|python|pytest|cargo|go|make|docker|prettier|eslint|ruff|black|mypy|bundle|composer|poetry|uv|deno|bun)\b/i;
+const FILE_RE = /(?:^|[\s"'(])((?:[\w.-]+\/)+[\w.-]+|[\w.-]+\.(?:js|jsx|ts|tsx|py|rb|go|rs|java|kt|md|json|ya?ml|toml|css|scss|html|txt|sh))(?=$|[\s"'):,;])/i;
+
+function hashString(input) {
+  let hash = 5381;
+  for (let i = 0; i < input.length; i += 1) {
+    hash = (hash * 33) ^ input.charCodeAt(i);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function capitalize(text) {
+  if (!text) return text;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function lowerFirst(text) {
+  if (!text) return text;
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function stripTrailingPunctuation(text) {
+  return text.replace(/[\s.!?;:,]+$/g, '');
+}
+
+function normalizeText(text) {
+  return String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u00a0/g, ' ');
+}
+
+function protectSpans(text) {
+  const tokens = [];
+  let out = text.replace(/`[^`\n]*`/g, (match) => {
+    tokens.push(match);
+    return `\u0001${tokens.length - 1}\u0001`;
+  });
+  out = out.replace(/\b(?:e\.g|i\.e|etc|vs|approx|fig|no|cf)\./gi, (match) => {
+    tokens.push(match);
+    return `\u0001${tokens.length - 1}\u0001`;
+  });
+  out = out.replace(/(?:\b[A-Za-z]\.){2,}/g, (match) => {
+    tokens.push(match);
+    return `\u0001${tokens.length - 1}\u0001`;
+  });
+  return { text: out, tokens };
+}
+
+function restoreSpans(text, tokens) {
+  return text.replace(/\u0001(\d+)\u0001/g, (_, index) => tokens[Number(index)] ?? '');
+}
+
+function splitParagraph(paragraph) {
+  const { text, tokens } = protectSpans(paragraph.trim());
+  if (!text) return [];
+  const parts = text
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'(‘“\u0001]|$)/)
+    .map((part) => restoreSpans(part, tokens).trim())
+    .filter(Boolean);
+  return parts;
+}
+
+export function splitIntoSegments(rawText) {
+  const lines = normalizeText(rawText).split('\n');
+  const segments = [];
+  let buffer = [];
+  let inFence = false;
+
+  const flush = () => {
+    if (!buffer.length) return;
+    splitParagraph(buffer.join(' ')).forEach((part) => segments.push(part));
+    buffer = [];
+  };
+
+  for (const rawLine of lines) {
+    const withoutQuote = rawLine.replace(/^\s*(?:>\s*)+/, '');
+    const line = withoutQuote.replace(/\s+$/g, '');
+
+    if (/^\s*(```|~~~)/.test(line)) {
+      flush();
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    if (!line.trim()) {
+      flush();
+      continue;
+    }
+
+    const bulletMatch = line.match(/^\s*(?:[-*+•]|\d+[.)])\s+(.*)$/);
+    if (bulletMatch) {
+      flush();
+      buffer.push(bulletMatch[1].trim());
+      continue;
+    }
+
+    buffer.push(line.trim());
+  }
+  flush();
+  return segments;
+}
+
+function cleanOriginal(segment) {
+  return segment
+    .replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^["'“”](.*)["'“”]$/, '$1')
+    .trim();
+}
+
+function stripPoliteness(segment) {
+  let text = cleanOriginal(segment);
+  text = text.replace(/^(?:hi|hello|hey)\b[!,.\s]*/i, '');
+  text = text.replace(/^(?:thanks|thank you|thx|cheers)\b(?:\s+(?:for|so much|a lot|again)\b[^,.!?]*)?[,.!?]*\s*/i, '');
+  text = text.replace(/^(?:looks good(?:\s+overall)?|lgtm|great work|nice work|good job|well done)\b[,.!?]*\s*/i, '');
+  text = text.replace(/^(?:also|and|then|finally|additionally)\b[,:\s]*/i, '');
+  text = text.replace(/^(?:nit|nitpick)\b\s*[:,-]?\s*/i, '');
+  let previous = '';
+  while (previous !== text) {
+    previous = text;
+    text = text
+      .replace(/^(?:please|pls|kindly)\s+/i, '')
+      .replace(/^(?:could|can|would|will)\s+you\s+(?:please\s+|kindly\s+)?/i, '')
+      .replace(/^would you mind\s+/i, '')
+      .replace(/^(?:i think\s+)?(?:you\s+(?:should|need to|must|can|could)|we\s+(?:need you to|would like you to))\s+/i, '')
+      .replace(/^it would be (?:great|nice|good|better|helpful) if you (?:could|would)\s+/i, '')
+      .replace(/^i(?:['’]d| would)\s+(?:suggest|recommend|prefer)(?:\s+that)?(?:\s+you)?\s+/i, '')
+      .replace(/^we\s+(?:prefer|require|need|would like)(?:\s+that)?(?:\s+you)?\s+/i, '')
+      .replace(/^(?:maybe|perhaps)\s+/i, '')
+      .replace(/^also\b[,:\s]*/i, '');
+  }
+  return text.trim();
+}
+
+function extractTerms(text) {
+  const scan = text.replace(/`[^`\n]*[/\\][^`\n]*`/g, ' ');
+  const matched = [];
+  const ids = new Set();
+  for (const entry of GLOSSARY) {
+    if (entry.match.test(scan)) {
+      matched.push(entry);
+      ids.add(entry.id);
+    }
+  }
+  return matched.filter((entry) => {
+    const suppressors = SUPPRESS_TERMS[entry.id] || [];
+    return !suppressors.some((id) => ids.has(id));
+  });
+}
+
+function extractCommands(text) {
+  const tokens = [...text.matchAll(CODE_TOKEN_RE)].map((match) => match[1].trim());
+  return [...new Set(tokens.filter((token) => COMMAND_RE.test(token)))];
+}
+
+function extractFiles(text) {
+  const files = new Set();
+  for (const match of text.matchAll(CODE_TOKEN_RE)) {
+    const token = match[1].trim();
+    if (!COMMAND_RE.test(token) && /[/\\]|\.\w{1,5}$/.test(token) && /^[\w./\\-]+$/.test(token)) {
+      files.add(token);
+    }
+  }
+  for (const match of text.matchAll(new RegExp(FILE_RE.source, 'gi'))) {
+    const candidate = match[1];
+    if (candidate && !COMMAND_RE.test(candidate)) files.add(candidate);
+  }
+  return [...files];
+}
+
+function detectQuestion(text, core, requestSignal) {
+  if (QUESTION_START_RE.test(core) && /\?/.test(text)) return true;
+  if (/^(?:can|could) you explain\b/i.test(core)) return true;
+  if (/^(?:why|how|what|where|when|which|who)\b/i.test(core)) return true;
+  if (/\?\s*$/.test(text) && !requestSignal) return true;
+  return false;
+}
+
+function isStrongQuestion(core) {
+  return (
+    QUESTION_START_RE.test(core) ||
+    /^(?:can|could) you explain\b/i.test(core) ||
+    /^(?:why|how|what|where|when|which|who)\b/i.test(core)
+  );
+}
+
+function detectIntents(rawText, core) {
+  const text = rawText.replace(/`[^`\n]*[/\\][^`\n]*`/g, ' ');
+  const requestSignal = REQUEST_RE.test(text);
+  const imperatives = IMPERATIVE_RE.test(core);
+  const question = detectQuestion(text, core, requestSignal);
+  const problem = PROBLEM_RE.test(text);
+
+  const rebase = /\brebas(?:e|es|ed|ing)\b/i.test(text);
+  const squash = /\bsquash(?:ed|es|ing)?\b/i.test(text);
+  const conflict = /\bmerge[- ]?conflicts?\b|\bconflicts?\b|<<<<<<<|>>>>>>>/i.test(text);
+  const forcePush = /\bforce[- ]?push(?:ed|es|ing)?\b|\bforce[- ]with[- ]lease\b/i.test(text);
+  const cherryPick = /\bcherry[- ]?picks?(?:ed|ing)?\b/i.test(text);
+  const amend = /\bamend(?:ed|ing|s)?\b/i.test(text);
+  const revert = /\brevert(?:ed|s|ing)?\b/i.test(text);
+  const commitMessage =
+    /\bcommit messages?\b/i.test(text) ||
+    (/\bconventional commits?\b/i.test(text) && !/\b(?:PRs?|pull requests?|title)\b/i.test(text));
+  const gitGeneric =
+    /\bgit\b|\bcommits?\b|\bbranch(?:es)?\b|\bpush(?:ed|es|ing)?\b|\bdraft (?:PR|pull request)\b|\bupstream\b|\bremote\b|\bupstream\/main\b/i.test(
+      text,
+    ) &&
+    !rebase &&
+    !squash &&
+    !conflict &&
+    !forcePush &&
+    !cherryPick &&
+    !amend &&
+    !revert;
+
+  const ci =
+    /\bCI\b|\b(?:status|automated|failing|failed|required|passing) checks?\b|\bchecks? (?:are |is )?(?:failing|failed|passing|pending)\b|\bpipeline\b|\bGitHub Actions\b|\bworkflow\b|\bbuild (?:is )?(?:failing|failed|broken)\b/i.test(
+      text,
+    );
+
+  const lint =
+    /\blint(?:er|ing|s)?\b|\bformat(?:ting|ted)?\b|\bprettier\b|\beslint\b|\bruff\b|\bflake8\b|\bblack\b|\bpylint\b|\bclippy\b|\bgofmt\b|\bstyle guide\b|\bcode style\b/i.test(
+      text,
+    );
+
+  const tests =
+    /\b(?:unit|integration|regression|automated|failing)?\s?tests?\b|\btesting\b|\btest suite\b|\bcoverage\b|\bedge cases?\b|\bregressions?\b|\bpytest\b|\bjest\b|\bvitest\b/i.test(
+      text,
+    );
+  const testFailing = tests && /\b(?:fail(?:s|ed|ing)?|broken)\b/i.test(text);
+  const testCoverage = tests && /\bcoverage\b/i.test(text);
+  const testAdd =
+    tests &&
+    (/\b(?:add|write|include|need|needs|missing|require|create|update|cover|make sure)\b[^.]*\btests?\b/i.test(text) ||
+      /\bmissing\s+(?:unit\s+)?tests?\b|\bregression case\b|\bedge case\b/i.test(text));
+
+  const docs =
+    /\bREADME(?:\.md)?\b|\bdocs?\b|\bdocumentation\b|\bdocstrings?\b|\bchangelog\b|\bchange log\b|\bcontributing\b|\bcomments?\b/i.test(
+      text,
+    );
+
+  const dco = /\bDCO\b|\bsign[- ]?off(?:ed)?\b|\bSigned-off-by\b/i.test(text);
+  const cla = /\bCLA\b|\bContributor License Agreement\b/i.test(text);
+
+  const prMeta =
+    (/\b(?:PR|pull request)\b/i.test(text) &&
+      /\b(?:title|description|body|template|label|draft|ready|wip|conventional commits?|target branch)\b/i.test(text)) ||
+    /\bmark (?:this |the )?(?:draft |WIP )?(?:PR |pull request )?(?:as )?ready\b/i.test(text) ||
+    /\b(?:update|change|fix|reword|shorten|expand)\s+(?:the\s+)?(?:PR |pull request )?(?:title|description)\b/i.test(text);
+
+  const codeVerbs =
+    /\b(?:rename|remove|delete|replace|move|extract|simplify|refactor|split|avoid|use|fix|handle|change|update|add|make|ensure|keep|drop|correct|adjust|reduce|increase|write|include|exclude|explain|clarify|link)\b/i.test(
+      core,
+    );
+
+  const explicitAction = EXPLICIT_ACTION_RE.test(text);
+
+  const hasActionSignal =
+    requestSignal || imperatives || question || problem || explicitAction || dco || cla || prMeta || codeVerbs && problem;
+
+  return {
+    requestSignal,
+    imperatives,
+    question,
+    questionLead: question && isStrongQuestion(core),
+    problem,
+    rebase,
+    squash,
+    conflict,
+    forcePush,
+    cherryPick,
+    amend,
+    revert,
+    commitMessage,
+    gitGeneric,
+    ci,
+    lint,
+    tests,
+    testFailing,
+    testCoverage,
+    testAdd,
+    docs,
+    dco,
+    cla,
+    prMeta,
+    codeVerbs,
+    explicitAction,
+    hasActionSignal,
+  };
+}
+
+function isPraiseOnly(text, intents) {
+  if (!PRAISE_RE.test(text)) return false;
+  return !(
+    intents.requestSignal ||
+    intents.question ||
+    intents.problem ||
+    intents.explicitAction ||
+    intents.dco ||
+    intents.cla ||
+    intents.prMeta ||
+    intents.rebase ||
+    intents.squash ||
+    intents.conflict ||
+    intents.forcePush ||
+    intents.ci ||
+    intents.lint ||
+    intents.tests ||
+    intents.docs
+  );
+}
+
+function truncateTitle(text, max = 76) {
+  if (text.length <= max) return text;
+  let slice = text.slice(0, max - 1);
+  const backticks = (slice.match(/`/g) || []).length;
+  if (backticks % 2 === 1) slice = slice.slice(0, slice.lastIndexOf('`'));
+  const lastSpace = slice.lastIndexOf(' ');
+  if (lastSpace > max * 0.6) slice = slice.slice(0, lastSpace);
+  return `${slice.replace(/[\s,;:—–-]+$/g, '')}…`;
+}
+
+function joinParts(parts) {
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
+}
+
+function buildIntentTitleParts(intents) {
+  const parts = [];
+  if (intents.rebase) parts.push('rebase onto the latest main');
+  if (intents.squash) parts.push('squash your commits');
+  if (intents.conflict) parts.push('resolve the merge conflict');
+  if (intents.forcePush && !intents.rebase && !intents.squash) {
+    parts.push('force-push safely with `--force-with-lease`');
+  }
+  if (intents.amend) parts.push('amend your last commit');
+  if (intents.cherryPick) parts.push('cherry-pick the commit');
+  if (intents.revert) parts.push('revert the commit');
+  if (intents.commitMessage) parts.push('update the commit message');
+  if (intents.ci && intents.lint) {
+    parts.push('fix the failing CI checks and lint issues');
+  } else if (intents.ci) {
+    parts.push('fix the failing CI checks');
+  } else if (intents.lint) {
+    parts.push('fix lint and formatting issues');
+  }
+  if (intents.tests) {
+    if (intents.testFailing) parts.push('fix the failing tests');
+    else if (intents.testCoverage) parts.push('add tests to raise coverage');
+    else parts.push('add or update tests');
+  }
+  if (intents.docs) parts.push('update the documentation');
+  if (intents.dco) parts.push('add the required DCO sign-off');
+  if (intents.cla) parts.push('sign the CLA');
+  if (intents.prMeta) parts.push('tidy up the pull request details');
+  return parts;
+}
+
+function buildTitle(core, intents, fallback) {
+  const hasSpecific =
+    intents.rebase ||
+    intents.squash ||
+    intents.conflict ||
+    intents.forcePush ||
+    intents.amend ||
+    intents.cherryPick ||
+    intents.revert ||
+    intents.commitMessage ||
+    intents.ci ||
+    intents.lint ||
+    intents.tests ||
+    intents.docs ||
+    intents.dco ||
+    intents.cla ||
+    intents.prMeta;
+
+  const cleanCore = capitalize(
+    core
+      .replace(/^(?:also|and|then|finally)\b[,:\s]*/i, '')
+      .replace(/[\s.!?;:,]+$/g, ''),
+  );
+
+  if (intents.question && !hasSpecific && !intents.problem) {
+    return truncateTitle(`${cleanCore}?`);
+  }
+
+  const startsImperative = IMPERATIVE_RE.test(cleanCore);
+  if (startsImperative && cleanCore.length <= 76 && !intents.dco) {
+    return truncateTitle(cleanCore);
+  }
+
+  if (hasSpecific) {
+    const parts = buildIntentTitleParts(intents);
+    if (parts.length) return truncateTitle(capitalize(joinParts(parts)));
+  }
+
+  if (cleanCore) return truncateTitle(cleanCore);
+  return truncateTitle(capitalize(fallback || 'Reviewer request'));
+}
+
+function chooseCategory(intents) {
+  if (
+    intents.rebase ||
+    intents.squash ||
+    intents.conflict ||
+    intents.forcePush ||
+    intents.cherryPick ||
+    intents.amend ||
+    intents.revert ||
+    intents.commitMessage ||
+    intents.gitGeneric
+  ) {
+    if (!intents.tests && !intents.lint && !intents.ci && !intents.docs && !intents.dco && !intents.cla && !intents.prMeta) {
+      return 'git';
+    }
+  }
+  if (intents.rebase || intents.squash || intents.conflict || intents.forcePush || intents.amend || intents.cherryPick || intents.revert) {
+    return 'git';
+  }
+  if (intents.ci) return 'ci';
+  if (intents.tests) return 'testing';
+  if (intents.lint) return 'style';
+  if (intents.dco || intents.cla || intents.prMeta) return 'process';
+  if (intents.docs) return 'docs';
+  if (intents.questionLead) return 'question';
+  if (intents.question && !intents.requestSignal && !intents.imperatives) return 'question';
+  if (intents.codeVerbs || intents.problem || intents.imperatives || intents.requestSignal) return 'code';
+  return 'general';
+}
+
+function choosePriority(text, intents) {
+  if (
+    /\b(blocker|blocking|must|required|request(?:ed|ing)? changes?|security|vulnerab\w*|data loss|critical|does not work|not working)\b/i.test(
+      text,
+    ) ||
+    intents.testFailing ||
+    intents.ci ||
+    (intents.conflict && (intents.rebase || /merge conflict/i.test(text)))
+  ) {
+    return 'high';
+  }
+  if (/\b(nit|nitpick|optional|non[- ]?blocking|minor|if possible|when you have time|take it or leave it|not a big deal)\b/i.test(text)) {
+    return 'low';
+  }
+  return 'medium';
+}
+
+function buildExplanation(core, intents, text = '') {
+  const parts = [];
+  const base = stripTrailingPunctuation(core);
+
+  if (intents.rebase) {
+    parts.push(
+      'Your branch is behind the latest main, and the reviewer wants your commits replayed on top of it. This keeps the history clean and avoids conflicts later.',
+    );
+  }
+  if (intents.conflict) {
+    parts.push(
+      'Git found two versions of the same lines. Pick the lines that should stay, delete the conflict markers, and finish the rebase or merge.',
+    );
+  }
+  if (intents.squash) {
+    parts.push(
+      'You have several commits and the reviewer wants them combined into one clear commit. That keeps the project history easy to read.',
+    );
+  }
+  if (intents.forcePush && !intents.rebase && !intents.squash) {
+    parts.push(
+      '"Force pushing" replaces the branch history on GitHub. Use `--force-with-lease` so you never overwrite changes you have not seen.',
+    );
+  }
+  if (intents.amend) {
+    parts.push(
+      'Amending lets you edit your most recent commit instead of adding another one. You will then update the PR branch with `--force-with-lease`.',
+    );
+  }
+  if (intents.cherryPick) {
+    parts.push('Cherry-picking copies one specific commit from another branch onto your current branch.');
+  }
+  if (intents.revert) {
+    parts.push('Reverting undoes a commit safely by adding a new commit that does the opposite, without rewriting history.');
+  }
+  if (intents.commitMessage) {
+    parts.push(
+      'The reviewer wants a clearer commit message that follows the project convention, like `feat: add export button` or `fix: handle empty input`.',
+    );
+  }
+  if (intents.tests) {
+    if (intents.testFailing) {
+      parts.push('An automated test is failing. Run the tests locally, fix the cause, and make sure they all pass again.');
+    } else if (intents.testCoverage) {
+      parts.push(
+        'The reviewer wants automated tests to cover more of the new code so future changes cannot break it unnoticed.',
+      );
+    } else {
+      const caseLabel = /\bregressions?\b/i.test(text)
+        ? 'the regression case'
+        : /\bedge cases?\b/i.test(text)
+          ? 'the edge case'
+          : 'the tricky case';
+      parts.push(
+        `The reviewer wants an automated test that proves this change works, including ${caseLabel} they mentioned.`,
+      );
+    }
+  }
+  if (intents.ci) {
+    parts.push(
+      'One of the automated checks on your pull request failed. Open the check log, find the first real error, fix it locally, and push again.',
+    );
+  }
+  if (intents.lint) {
+    parts.push(
+      'The project has automatic style rules. The reviewer wants your code to follow them so it matches the rest of the codebase.',
+    );
+  }
+  if (intents.docs) {
+    parts.push(
+      'The reviewer wants the documentation to match your code. Update the README, docstring, or changelog they mentioned so future readers are not misled.',
+    );
+  }
+  if (intents.dco) {
+    parts.push(
+      'This project requires a DCO sign-off on every commit. It is a `Signed-off-by` line saying you wrote the code and may share it.',
+    );
+  }
+  if (intents.cla) {
+    parts.push(
+      'This project asks contributors to sign its Contributor License Agreement (CLA) once before changes can be merged.',
+    );
+  }
+  if (intents.prMeta) {
+    parts.push(
+      'The reviewer wants the pull request itself tidied up — its title, description, or draft status — so it is ready for a proper review.',
+    );
+  }
+  if (intents.question) {
+    parts.push(
+      'The reviewer is asking a question about your change. Reply in the comment thread with a short explanation; if your answer reveals a needed code change, make it and push.',
+    );
+  }
+
+  if (parts.length === 0) {
+    if (!base) return 'The reviewer wants you to make the change described in the comment.';
+    if (intents.problem && !IMPERATIVE_RE.test(base)) {
+      return `The reviewer spotted something to improve: ${lowerFirst(base)}. Make the fix and push your update.`;
+    }
+    if (intents.gitGeneric) {
+      return `The reviewer wants a Git change here: ${lowerFirst(base)}. Check your branch and commits before pushing.`;
+    }
+    return `The reviewer would like you to ${lowerFirst(base)}. Keep the change focused on this request, then push it.`;
+  }
+
+  return parts.slice(0, 5).join(' ');
+}
+
+function buildSteps(core, text, intents, commands, files) {
+  const steps = [];
+  const branch = /\bmaster\b/i.test(text) && !/\bmain\b/i.test(text) ? 'master' : 'main';
+  const remote = /\borigin\b/i.test(text) && !/\bupstream\b/i.test(text) ? 'origin' : 'upstream';
+  const otherRemote = remote === 'upstream' ? 'origin' : 'upstream';
+  const fileList = files.length
+    ? files.map((file) => `\`${file}\``).join(', ')
+    : 'the file(s) mentioned in the comment';
+  const renameMatch = text.match(/rename\s+`?([\w./-]+)`?\s+to\s+`?([\w./-]+)`?/i);
+
+  if (intents.rebase) {
+    steps.push(
+      `Fetch the newest project code, then replay your commits on top of it: \`git fetch ${remote} && git rebase ${remote}/${branch}\`.`,
+      `If your repo calls the main remote \`${otherRemote}\` instead, use that name in both commands.`,
+      'If Git reports a conflict, open each file, keep the correct lines, delete the `<<<<<<<`, `=======`, and `>>>>>>>` markers, then run `git add <file>` and `git rebase --continue`.',
+      'Repeat until the rebase finishes; check the result with `git log --oneline -5`.',
+    );
+  } else if (intents.conflict) {
+    steps.push(
+      'Open the conflicted file(s) listed by Git and search for the markers `<<<<<<<`, `=======`, and `>>>>>>>`.',
+      'Keep the lines that should remain, delete all three marker lines, and save the file.',
+      'Stage the resolved file with `git add <file>`, then continue with `git rebase --continue` (or `git commit` if you were merging).',
+    );
+  } else if (intents.squash) {
+    steps.push(
+      'Count the commits on your branch with `git log --oneline` and compare against the base branch.',
+      'Start an interactive rebase for your last commits, replacing `3` with that count: `git rebase -i HEAD~3`.',
+      'In the editor, leave `pick` on the first line and change `pick` to `squash` on the others, then save and close.',
+      'Write one clear commit message when Git asks, and confirm with `git log --oneline -3`.',
+    );
+  }
+  if (intents.amend) {
+    steps.push(
+      'Stage any extra files if needed, then edit the last commit with `git commit --amend`.',
+      'Update the commit message or contents in the editor, save, and close.',
+    );
+  }
+  if (intents.cherryPick) {
+    steps.push(
+      'Find the commit you need with `git log --oneline` on the other branch.',
+      'Switch to your branch and run `git cherry-pick <commit-hash>`, resolving conflicts if they appear.',
+    );
+  }
+  if (intents.revert) {
+    steps.push(
+      'Find the commit to undo with `git log --oneline`.',
+      'Run `git revert <commit-hash>` and save the default revert message.',
+    );
+  }
+  if (intents.commitMessage) {
+    steps.push(
+      'Look at your latest message with `git log -1`.',
+      'Rewrite it with `git commit --amend` using the project format, for example `fix: handle empty search input`.',
+    );
+  }
+  if (intents.gitGeneric && !intents.rebase && !intents.squash && !intents.conflict && !intents.amend && !intents.cherryPick && !intents.revert && !intents.commitMessage) {
+    steps.push(
+      'Check where you are before changing anything: `git status` and `git log --oneline -5`.',
+      `Follow the Git instruction above, then verify the branch with \`git branch --show-current\`.`,
+    );
+  }
+
+  if (intents.tests) {
+    if (intents.testFailing) {
+      steps.push(
+        'Find the failing test name in the PR checks or by running the test command locally.',
+        'Read the first error message and fix the cause in your code (or update the test if the old expectation is wrong).',
+        'Re-run the tests until they pass.',
+      );
+    } else if (intents.testCoverage) {
+      steps.push(
+        'Run the tests with coverage enabled and open the report to see uncovered lines.',
+        'Add tests for the most important untested branches and edge cases.',
+        'Run coverage again and confirm it meets the threshold the reviewer mentioned.',
+      );
+    } else {
+      steps.push(
+        `Look for the test folder near ${fileList} (common names: \`test\`, \`tests\`, \`spec\`, \`__tests__\`).`,
+        'Write a test for the new behavior and the tricky case the reviewer mentioned. It should fail before your fix and pass after it.',
+        'Run the project test command (for example `npm test` or `pytest`); check `package.json` or the README if unsure.',
+      );
+    }
+  }
+
+  if (intents.ci) {
+    steps.push(
+      'Open your pull request on GitHub and click "Checks" (or "Details") next to the failing check.',
+      'Scroll to the first real error in the log and note which file and command failed.',
+      'Reproduce it locally with the same command, fix the cause, and run it again until it passes.',
+    );
+  }
+
+  if (intents.lint) {
+    if (commands.length) {
+      steps.push(`Run the command the reviewer suggested: \`${commands.join('` and `')}\`.`);
+    } else {
+      steps.push(
+        'Find the project lint/format command in `package.json`, `Makefile`, or `CONTRIBUTING.md` and run it.',
+      );
+    }
+    steps.push(
+      'Fix the reported issues, or let the formatter auto-fix them (for example `npx prettier --write .` or `ruff format .`).',
+      'Run the command again until it reports no errors.',
+    );
+  }
+
+  if (intents.docs) {
+    steps.push(
+      `Open the documentation mentioned (${/\bREADME\b/i.test(text) ? 'the README' : /\bchangelog\b|\bchange log\b/i.test(text) ? 'the changelog' : 'the docstring, comment, or docs page'}).`,
+      'Update it to describe what your code actually does now, using the same tone and format as the surrounding text.',
+      'Preview the Markdown or rendered docs to check headings, links, and code examples.',
+    );
+  }
+
+  if (intents.dco) {
+    steps.push(
+      'Add a sign-off to your most recent commit: `git commit --amend --signoff --no-edit`.',
+      'If you have several commits, run `git rebase --signoff <base-branch>` to sign them all.',
+      'Confirm the new message contains `Signed-off-by: Your Name <email>` with `git log -1`.',
+    );
+  }
+
+  if (intents.cla) {
+    steps.push(
+      'Open the CLA link in the PR checks or the project contributing guide.',
+      'Sign in and submit the form using the same email address as your commits.',
+      'Wait for the CLA check to turn green — no code change is needed.',
+    );
+  }
+
+  if (intents.prMeta) {
+    steps.push(
+      'Open your pull request page on GitHub and click "Edit" next to the title or description.',
+      /\bconventional commits?\b/i.test(text)
+        ? 'Rename the title in the form `type: short summary`, e.g. `feat: add CSV export`.'
+        : 'Make the title or description clearly say what changed and why.',
+      /\b(draft|wip|ready)\b/i.test(text)
+        ? 'If the PR is a draft, click "Ready for review" once the change is complete.'
+        : 'Save the changes — editing the title or description does not need a new commit.',
+    );
+  }
+
+  if (intents.question) {
+    steps.push(
+      'Reply directly in the comment thread with a short, friendly explanation of your choice.',
+      'If the answer reveals a real improvement, make the code change, push it, and mention it in your reply.',
+    );
+  }
+
+  const codeSpecific =
+    intents.rebase ||
+    intents.squash ||
+    intents.conflict ||
+    intents.forcePush ||
+    intents.cherryPick ||
+    intents.amend ||
+    intents.revert ||
+    intents.commitMessage ||
+    intents.ci ||
+    intents.lint ||
+    intents.docs ||
+    intents.dco ||
+    intents.cla ||
+    intents.prMeta ||
+    intents.tests ||
+    intents.question;
+
+  if (intents.forcePush && !intents.rebase && !intents.squash && !intents.amend) {
+    steps.push('Send the rewritten branch to GitHub safely: `git push --force-with-lease`.');
+  }
+
+  if (!codeSpecific && (intents.codeVerbs || intents.problem || intents.requestSignal || intents.imperatives)) {
+    if (renameMatch) {
+      steps.push(`Rename \`${renameMatch[1]}\` to \`${renameMatch[2]}\` in its definition and every place it is used.`);
+    } else if (/\bdead code\b|\bunused (?:code|variable|import|function|parameter)\b/i.test(text)) {
+      steps.push('Delete the unused code the reviewer pointed out, then re-run tests and lint to make sure nothing depended on it.');
+    } else if (files.length) {
+      steps.push(`Open ${fileList} and make the requested change.`);
+    } else {
+      steps.push('Make the requested change in the file(s) mentioned in the comment, keeping it focused on this one request.');
+    }
+    steps.push('Run the project tests or linter if it has them, so you catch problems before the reviewer does.');
+  }
+
+  const unique = [];
+  const seen = new Set();
+  for (const step of steps) {
+    const key = step.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(step);
+  }
+  return unique;
+}
+
+function needsPush(intents) {
+  return Boolean(
+    intents.rebase ||
+      intents.squash ||
+      intents.conflict ||
+      intents.forcePush ||
+      intents.cherryPick ||
+      intents.amend ||
+      intents.revert ||
+      intents.commitMessage ||
+      intents.tests ||
+      intents.ci ||
+      intents.lint ||
+      intents.docs ||
+      intents.dco ||
+      intents.codeVerbs ||
+      intents.problem ||
+      intents.imperatives ||
+      intents.requestSignal,
+  );
+}
+
+function addFinalPushStep(steps, intents) {
+  const modifying =
+    intents.rebase ||
+    intents.squash ||
+    intents.conflict ||
+    intents.forcePush ||
+    intents.cherryPick ||
+    intents.amend ||
+    intents.revert ||
+    intents.commitMessage ||
+    intents.tests ||
+    intents.ci ||
+    intents.lint ||
+    intents.docs ||
+    intents.dco;
+  if (intents.question && !modifying) return steps;
+  if (!needsPush(intents)) return steps;
+  if (intents.cla && !modifying) return steps;
+  if (intents.prMeta && !modifying) return steps;
+
+  const rewrite = intents.rebase || intents.squash || intents.amend || intents.dco || intents.forcePush;
+  const step = rewrite
+    ? 'Update the pull request with your rewritten history: `git push --force-with-lease`.'
+    : 'Commit and push your update: `git add . && git commit -m "Address review feedback" && git push`.';
+
+  if (steps.some((existing) => /git push/.test(existing))) return steps;
+  return [...steps, step];
+}
+
+export function analyzeFeedback(rawText) {
+  const normalized = normalizeText(rawText);
+  const segments = splitIntoSegments(normalized);
+  const items = [];
+  const ignored = [];
+
+  segments.forEach((segment) => {
+    const original = cleanOriginal(segment);
+    if (!original || original.length < 3) return;
+
+    const core = stripPoliteness(original);
+    const intents = detectIntents(original, core);
+
+    if (!core || isPraiseOnly(original, intents) || !intents.hasActionSignal) {
+      if (isPraiseOnly(original, intents) || !intents.hasActionSignal) {
+        if (PRAISE_RE.test(original) || !intents.hasActionSignal) ignored.push(original);
+      }
+      return;
+    }
+
+    const terms = extractTerms(original);
+    const commands = extractCommands(original);
+    const files = extractFiles(original);
+    const category = chooseCategory(intents);
+    const priority = choosePriority(original, intents);
+    const title = buildTitle(core, intents, original);
+    const explanation = buildExplanation(core, intents, original);
+    let steps = buildSteps(core, original, intents, commands, files);
+    steps = addFinalPushStep(steps, intents);
+
+    if (!steps.length) {
+      steps = ['Make the change described in the comment, then reply on the pull request to confirm.'];
+    }
+
+    const id = `item-${hashString(original)}-${items.length}`;
+    items.push({
+      id,
+      original,
+      title,
+      category,
+      categoryLabel: CATEGORY_LABELS[category] || CATEGORY_LABELS.general,
+      priority,
+      priorityLabel: PRIORITY_LABELS[priority],
+      explanation,
+      steps,
+      terms: terms.map((entry) => ({ id: entry.id, term: entry.term })),
+      commands,
+      files,
+      isActionable: true,
+    });
+  });
+
+  const glossaryMap = new Map();
+  items.forEach((item) => {
+    item.terms.forEach((term) => {
+      if (!glossaryMap.has(term.id)) {
+        const entry = GLOSSARY.find((candidate) => candidate.id === term.id);
+        if (entry) glossaryMap.set(term.id, { id: entry.id, term: entry.term, meaning: entry.meaning, howTo: entry.howTo });
+      }
+    });
+  });
+  const glossary = [...glossaryMap.values()];
+
+  const categoryCounts = {};
+  const priorities = { high: 0, medium: 0, low: 0 };
+  items.forEach((item) => {
+    categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
+    priorities[item.priority] += 1;
+  });
+
+  const themes = Object.entries(categoryCounts)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 3)
+    .map(([category]) => CATEGORY_THEMES[category] || category);
+
+  let plainSummary;
+  if (items.length === 0) {
+    plainSummary = ignored.length
+      ? 'No action needed — the feedback is positive or informational. You are all set!'
+      : 'No actionable requests were found. Paste the reviewer comments and I will pull out the next steps.';
+  } else {
+    const countText = `${items.length} request${items.length === 1 ? '' : 's'} to address`;
+    const urgentText = priorities.high > 0 ? `, including ${priorities.high} marked as must-fix` : '';
+    const themeText = themes.length ? ` Main areas: ${joinParts(themes)}.` : '';
+    const firstUrgent = items.find((item) => item.priority === 'high');
+    const first = firstUrgent || items[0];
+    plainSummary = `${capitalize(countText)}${urgentText}.${themeText} Start with “${first.title}”.`;
+  }
+
+  return {
+    items,
+    glossary,
+    summary: {
+      total: items.length,
+      actionableCount: items.length,
+      ignoredCount: ignored.length,
+      priorities,
+      categoryCounts,
+      themes,
+      plainSummary,
+    },
+  };
+}
+
+export { CATEGORY_LABELS, PRIORITY_LABELS };
