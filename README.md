@@ -189,7 +189,7 @@ without an AI API or internet connection.
 1. Visit [Google AI Studio](https://aistudio.google.com/apikey).
 2. Sign in with your Google account and create an API key.
 3. Open the PlainPR project folder.
-4. Copy `.env.example` to a new file named `.env`.
+4. Create a new file named `.env`.
 5. Add your API key:
 
    ```env
