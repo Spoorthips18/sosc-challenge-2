@@ -38,7 +38,7 @@
           <rect x="4" y="10" width="16" height="10" rx="2" />
           <path d="M8 10V7a4 4 0 0 1 8 0v3" />
         </svg>
-        Private &amp; offline
+        Private &amp; offline by default
       </span>
     </header>
 
@@ -49,7 +49,8 @@
           <h1 id="hero-title">PR feedback, minus the <span class="highlight">guesswork.</span></h1>
           <p class="hero-lede">
             Paste a reviewer's comments. Get plain-English explanations, exact commands, and a checklist you can
-            tick off — no account, no API key, and nothing leaves your browser.
+            tick off — no account and no API key. The rule-based analysis stays offline in your browser. Optional
+            Gemini help sends only the selected card to Google when you explicitly ask for it.
           </p>
         </div>
         <div class="hero-proof" aria-label="What you get">
@@ -242,7 +243,10 @@
     </main>
 
     <footer class="site-footer">
-      <p>PlainPR runs entirely in your browser. Your review comments never leave this device.</p>
+      <p>
+        PlainPR's rule-based analysis runs locally in your browser and works offline. Nothing is sent to Google
+        unless you explicitly click “Explain further with Gemini” on a feedback card.
+      </p>
     </footer>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

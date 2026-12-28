@@ -64,10 +64,14 @@ const els = {
   toast: document.getElementById('toast'),
 };
 
+const AI_CLIENT_TIMEOUT_MS = 22000;
+
 let currentResult = null;
 let currentFilter = 'all';
 let checked = loadProgress();
 let toastTimer = null;
+let resultVersion = 0;
+const aiState = new Map();
 
 function readStorage(key) {
   try {
@@ -312,9 +316,215 @@ function renderCards() {
           </div>
 
           ${termsHtml}
+
+          <div class="ai-section" data-ai-section>
+            <button
+              type="button"
+              class="btn btn-secondary btn-small ai-button"
+              data-ai-action="${escapeHtml(item.id)}"
+            >
+              Explain further with Gemini
+            </button>
+            <p class="ai-notice">
+              Optional AI: sends only this card's reviewer feedback and PlainPR explanation to Google Gemini.
+              It requires an internet connection. AI output is additional guidance, not definitive reviewer
+              instructions.
+            </p>
+            <div class="ai-status" data-ai-status role="status" aria-live="polite" hidden></div>
+            <div class="ai-result" data-ai-result hidden></div>
+          </div>
         </article>`;
     })
     .join('');
+}
+
+function findCard(itemId) {
+  return (
+    Array.from(els.cards.querySelectorAll('.feedback-card')).find(
+      (card) => card.dataset.itemId === itemId,
+    ) || null
+  );
+}
+
+function appendAiBlock(container, title, text) {
+  const heading = document.createElement('h5');
+  heading.textContent = title;
+  const paragraph = document.createElement('p');
+  paragraph.textContent = text;
+  container.append(heading, paragraph);
+}
+
+function renderAiResult(container, data) {
+  container.replaceChildren();
+
+  const head = document.createElement('div');
+  head.className = 'ai-result-head';
+  const badge = document.createElement('span');
+  badge.className = 'ai-badge';
+  badge.textContent = 'AI-generated · Additional guidance';
+  head.appendChild(badge);
+
+  const disclaimer = document.createElement('p');
+  disclaimer.className = 'ai-disclaimer';
+  disclaimer.textContent =
+    'This is extra AI-generated guidance, not definitive reviewer instructions. Always follow the reviewer and the project documentation.';
+
+  appendAiBlock(container, 'Beginner-friendly explanation', data.explanation);
+  appendAiBlock(container, 'Practical example', data.example);
+
+  const stepsHeading = document.createElement('h5');
+  stepsHeading.textContent = 'Suggested next steps';
+  const stepsList = document.createElement('ol');
+  data.nextSteps.forEach((step) => {
+    const li = document.createElement('li');
+    li.textContent = step;
+    stepsList.appendChild(li);
+  });
+  container.prepend(head, disclaimer);
+  container.append(stepsHeading, stepsList);
+}
+
+function updateAiSection(itemId) {
+  const card = findCard(itemId);
+  if (!card) return;
+
+  const button = card.querySelector('[data-ai-action]');
+  const status = card.querySelector('[data-ai-status]');
+  const result = card.querySelector('[data-ai-result]');
+  if (!button || !status || !result) return;
+
+  const state = aiState.get(itemId) || { status: 'idle' };
+  button.disabled = state.status === 'loading';
+
+  if (state.status === 'loading') {
+    button.textContent = 'Asking Gemini…';
+    status.hidden = false;
+    status.className = 'ai-status is-loading';
+    status.textContent = 'Sending this card to Gemini and waiting for a response…';
+    result.hidden = true;
+    result.replaceChildren();
+    return;
+  }
+
+  if (state.status === 'success') {
+    button.textContent = 'Ask Gemini again';
+    status.hidden = true;
+    status.className = 'ai-status';
+    status.textContent = '';
+    renderAiResult(result, state.data);
+    result.hidden = false;
+    return;
+  }
+
+  if (state.status === 'error') {
+    button.textContent = 'Try Gemini again';
+    status.hidden = false;
+    status.className = 'ai-status is-error';
+    status.textContent = state.message;
+    result.hidden = true;
+    result.replaceChildren();
+    return;
+  }
+
+  button.textContent = 'Explain further with Gemini';
+  status.hidden = true;
+  status.className = 'ai-status';
+  status.textContent = '';
+  result.hidden = true;
+  result.replaceChildren();
+}
+
+function markAiError(itemId, message, version, resultRef) {
+  if (version !== resultVersion || currentResult !== resultRef) return;
+  aiState.set(itemId, { status: 'error', message });
+  updateAiSection(itemId);
+}
+
+async function requestGeminiExplanation(item) {
+  const existing = aiState.get(item.id);
+  if (existing && existing.status === 'loading') return;
+
+  const version = resultVersion;
+  const resultRef = currentResult;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), AI_CLIENT_TIMEOUT_MS);
+
+  aiState.set(item.id, { status: 'loading' });
+  updateAiSection(item.id);
+
+  try {
+    let response;
+    try {
+      response = await fetch('/api/explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          feedback: item.original,
+          explanation: item.explanation,
+        }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      const message =
+        error && error.name === 'AbortError'
+          ? 'Gemini took too long to respond. Please try again.'
+          : 'Could not reach the local PlainPR server. Make sure it is running and try again.';
+      markAiError(item.id, message, version, resultRef);
+      return;
+    }
+
+    if (version !== resultVersion || currentResult !== resultRef) return;
+
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+
+    if (version !== resultVersion || currentResult !== resultRef) return;
+
+    if (!response.ok) {
+      const message =
+        data && data.error && typeof data.error.message === 'string'
+          ? data.error.message
+          : 'Gemini could not add an explanation right now. Please try again.';
+      markAiError(item.id, message, version, resultRef);
+      return;
+    }
+
+    const validResult =
+      data &&
+      typeof data.explanation === 'string' &&
+      data.explanation.trim() &&
+      typeof data.example === 'string' &&
+      data.example.trim() &&
+      Array.isArray(data.nextSteps) &&
+      data.nextSteps.length > 0 &&
+      data.nextSteps.every((step) => typeof step === 'string' && step.trim());
+
+    if (!validResult) {
+      markAiError(
+        item.id,
+        'Gemini returned an unexpected response. Please try again.',
+        version,
+        resultRef,
+      );
+      return;
+    }
+
+    aiState.set(item.id, {
+      status: 'success',
+      data: {
+        explanation: data.explanation.trim(),
+        example: data.example.trim(),
+        nextSteps: data.nextSteps.map((step) => step.trim()),
+      },
+    });
+    updateAiSection(item.id);
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 function renderGlossary() {
@@ -368,6 +578,8 @@ function analyzeFeedbackText({ fromLoad = false } = {}) {
   }
 
   hideError();
+  resultVersion += 1;
+  aiState.clear();
   currentResult = analyzeFeedback(text);
   currentFilter = 'all';
   renderResult();
@@ -436,6 +648,8 @@ async function copyText(text) {
 }
 
 function clearAll() {
+  resultVersion += 1;
+  aiState.clear();
   currentResult = null;
   currentFilter = 'all';
   els.input.value = '';
@@ -506,6 +720,16 @@ function init() {
     currentFilter = filter;
     updateFilterButtons();
     renderChecklist();
+  });
+
+  els.cards.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const button = target.closest('[data-ai-action]');
+    if (!button || !currentResult) return;
+    const item = currentResult.items.find((entry) => entry.id === button.dataset.aiAction);
+    if (!item) return;
+    requestGeminiExplanation(item);
   });
 
   const savedInput = readStorage(STORAGE_INPUT);
