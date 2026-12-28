@@ -2123,6 +2123,214 @@ function buildDocumentContext(units) {
   return context;
 }
 
+const DUPLICATE_STOP_WORDS = new Set([
+  'a', 'about', 'above', 'add', 'adding', 'adjust', 'after', 'again', 'all', 'also', 'an', 'and', 'any',
+  'are', 'as', 'at', 'be', 'been', 'before', 'being', 'below', 'behaviour', 'behavior', 'but', 'by',
+  'can', 'case', 'change', 'changing', 'check', 'class', 'clean', 'code', 'comment', 'comments',
+  'consider', 'correct', 'correcting', 'could', 'create', 'creating', 'current', 'currently',
+  'delete', 'deleting', 'did', 'different', 'do', 'doc', 'docs', 'documentation', 'does', 'drop',
+  'edge', 'ensure', 'existing', 'explain', 'file', 'files', 'finally', 'fix', 'fixing', 'following',
+  'for', 'from', 'function', 'handle', 'handling', 'has', 'have', 'here', 'if', 'in', 'include',
+  'including', 'increase', 'introduce', 'is', 'issue', 'it', 'its', 'just', 'keep', 'kindly', 'let',
+  'line', 'lines', 'make', 'may', 'me', 'method', 'might', 'modify', 'more', 'most', 'move', 'moving',
+  'must', 'my', 'need', 'needed', 'needs', 'new', 'old', 'on', 'or', 'our', 'over', 'please', 'pls',
+  'problem', 'really', 'reduce', 'related', 'relevant', 'remove', 'removing', 'rename', 'renaming',
+  'replace', 'replacing', 'request', 'requests', 'run', 'running', 'same', 'scenario', 'should',
+  'simplify', 'situation', 'some', 'split', 'sure', 'that', 'the', 'then', 'there', 'these', 'this',
+  'those', 'to', 'update', 'updating', 'us', 'use', 'using', 'variable', 'very', 'was', 'we', 'were',
+  'when', 'whenever', 'will', 'with', 'would', 'write', 'writing', 'you', 'your', 'adds', 'added',
+  'allows', 'allow', 'allowing', 'mentions', 'mention', 'mentioning', 'says', 'saying', 'still',
+  'asap', 'blocker', 'blocking', 'critical', 'mandatory', 'merge', 'merging', 'nonblocking',
+  'optional', 'required', 'urgent', 'no', 'not', 'never', 'test', 'tests', 'testing', 'unit',
+  'integration', 'functional', 'smoke', 'e2e', 'readme', 'changelog', 'docstring', 'contributing',
+  'cases', 'cover', 'covers', 'covering', 'outdated', 'stale', 'document', 'documents', 'documenting',
+  'describe', 'describing', 'verify', 'verifying', 'checks', 'checking',
+]);
+
+const PRIORITY_RANK = { low: 1, medium: 2, high: 3 };
+
+function getDocTargets(text) {
+  const targets = [];
+  if (/\bREADME(?:\.md)?\b/i.test(text)) targets.push('readme');
+  if (/\bchange ?log\b/i.test(text)) targets.push('changelog');
+  if (/\bdocstrings?\b/i.test(text)) targets.push('docstring');
+  if (/\bcontributing\b/i.test(text)) targets.push('contributing');
+  return targets.length ? targets : ['docs'];
+}
+
+function getPrTargets(text) {
+  const targets = [];
+  if (/\btitle\b/i.test(text)) targets.push('title');
+  if (/\bdescription|body\b/i.test(text)) targets.push('description');
+  if (/\b(?:draft|ready|wip)\b/i.test(text)) targets.push('draft');
+  if (/\blabel\b/i.test(text)) targets.push('label');
+  if (/\btemplate\b/i.test(text)) targets.push('template');
+  return targets.length ? targets : ['details'];
+}
+
+function getTestKind(text, intents) {
+  if (intents.testFailing) return 'failing';
+  if (intents.testCoverage) return 'coverage';
+  if (/\b(?:integration|functional|smoke)\s+tests?\b|\b(?:integration|functional|smoke) testing\b/i.test(text)) return 'integration';
+  if (/\b(?:e2e|end[- ]to[- ]end)\b/i.test(text)) return 'e2e';
+  if (/\bunit\s+tests?\b|\bunit testing\b/i.test(text)) return 'unit';
+  return 'general';
+}
+
+function getGenericActionGroup(text) {
+  const scan = String(text ?? '').toLowerCase();
+  if (/\b(?:rename|renaming)\b/.test(scan)) return 'rename';
+  if (/\b(?:remove|delete|dropping|drop)\b/.test(scan)) return 'remove';
+  if (/\b(?:replace|swap)\b/.test(scan)) return 'replace';
+  if (/\b(?:move|relocate)\b/.test(scan)) return 'move';
+  if (/\b(?:extract|pull out)\b/.test(scan)) return 'extract';
+  if (/\b(?:simplify|refactor|clean up)\b/.test(scan)) return 'refactor';
+  if (/\b(?:separate|split)\b/.test(scan)) return 'separate';
+  if (/\b(?:validate|sanitise|sanitize)\b/.test(scan)) return 'validate';
+  if (/\b(?:fix|correct|repair|resolve)\b/.test(scan)) return 'fix';
+  if (/\b(?:handle|guard)\b/.test(scan)) return 'handle';
+  if (/\b(?:add|write|include|introduce|create)\b/.test(scan)) return 'add';
+  if (/\b(?:update|change|adjust|modify)\b/.test(scan)) return 'update';
+  if (/\b(?:document|explain|clarify|describe)\b/.test(scan)) return 'document';
+  if (/\b(?:link|reference)\b/.test(scan)) return 'link';
+  return null;
+}
+
+function extractDuplicateAnchors(text) {
+  const tokens = String(text ?? '')
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 1 && !DUPLICATE_STOP_WORDS.has(token))
+    .map((token) =>
+      token.length > 3 && token.endsWith('s') && !token.endsWith('ss') ? token.slice(0, -1) : token,
+    )
+    .filter((token) => token.length > 1 && !DUPLICATE_STOP_WORDS.has(token));
+  return [...new Set(tokens)];
+}
+
+function buildDuplicateDescriptor(original, intents, category) {
+  if (!original || intents.conditional || intents.question || intents.questionOnly) return null;
+  if (intents.blockedKeys && intents.blockedKeys.length) return null;
+
+  const keys = [];
+  if (intents.rebase) keys.push('git:rebase');
+  if (intents.squash) keys.push('git:squash');
+  if (intents.conflict) keys.push('git:conflict');
+  if (intents.forcePush) keys.push('git:force-push');
+  if (intents.pushRequest) keys.push('git:push');
+  if (intents.amend) keys.push('git:amend');
+  if (intents.cherryPick) keys.push('git:cherry-pick');
+  if (intents.revert) keys.push('git:revert');
+  if (intents.commitMessage) keys.push('git:commit-message');
+  if (intents.gitGeneric && !keys.length) keys.push('git:generic');
+  if (intents.ci) keys.push('ci');
+  if (intents.lint) keys.push('lint');
+  if (intents.tests) keys.push('tests');
+  if (intents.docs) keys.push(`docs:${getDocTargets(original).sort().join('+')}`);
+  if (intents.codeComments) keys.push('code-comments');
+  if (intents.dco) keys.push('dco');
+  if (intents.cla) keys.push('cla');
+  if (intents.prMeta) keys.push(`pr:${getPrTargets(original).sort().join('+')}`);
+  (intents.defects || []).forEach((id) => keys.push(`defect:${id}`));
+  (intents.topics || []).forEach((id) => keys.push(`topic:${id}`));
+
+  if (!keys.length) {
+    const action = getGenericActionGroup(original);
+    if (!action) return null;
+    keys.push(`action:${action}`);
+  }
+
+  return {
+    key: `${category}|${[...new Set(keys)].sort().join('|')}`,
+    anchors: extractDuplicateAnchors(original).sort().join(' '),
+    testKind: intents.tests ? getTestKind(original, intents) : null,
+  };
+}
+
+function areDuplicateDescriptorsCompatible(first, second) {
+  if (first.key !== second.key || first.anchors !== second.anchors) return false;
+  if (!first.testKind || !second.testKind) return true;
+  if (first.testKind === second.testKind) return true;
+  return first.testKind === 'general' || second.testKind === 'general';
+}
+
+function mergeDuplicateItem(target, incoming) {
+  if (PRIORITY_RANK[incoming.priority] > PRIORITY_RANK[target.priority]) {
+    target.priority = incoming.priority;
+    target.priorityLabel = incoming.priorityLabel;
+  }
+
+  const termIds = new Set(target.terms.map((term) => term.id));
+  incoming.terms.forEach((term) => {
+    if (!termIds.has(term.id)) {
+      target.terms.push(term);
+      termIds.add(term.id);
+    }
+  });
+
+  const commandSet = new Set(target.commands);
+  incoming.commands.forEach((command) => {
+    if (!commandSet.has(command)) {
+      target.commands.push(command);
+      commandSet.add(command);
+    }
+  });
+
+  const fileSet = new Set(target.files);
+  incoming.files.forEach((file) => {
+    if (!fileSet.has(file)) {
+      target.files.push(file);
+      fileSet.add(file);
+    }
+  });
+
+  const stepKeys = new Set(target.steps.map((step) => step.toLowerCase()));
+  incoming.steps.forEach((step) => {
+    const key = step.toLowerCase();
+    if (!stepKeys.has(key)) {
+      target.steps.push(step);
+      stepKeys.add(key);
+    }
+  });
+
+  const note = 'The reviewer repeated this request in another comment; both mentions are combined here.';
+  if (!target.explanation.includes(note)) {
+    target.explanation = `${target.explanation} ${note}`.trim();
+  }
+}
+
+function consolidateDuplicateItems(items) {
+  const consolidated = [];
+  const bySignature = new Map();
+
+  items.forEach((item) => {
+    if (item.constraint || !item._duplicate) {
+      consolidated.push(item);
+      return;
+    }
+
+    const signature = `${item._duplicate.key}::${item._duplicate.anchors}`;
+    const bucket = bySignature.get(signature) || [];
+    const existing = bucket.find((candidate) =>
+      areDuplicateDescriptorsCompatible(candidate._duplicate, item._duplicate),
+    );
+    if (existing) {
+      mergeDuplicateItem(existing, item);
+      return;
+    }
+
+    bucket.push(item);
+    bySignature.set(signature, bucket);
+    consolidated.push(item);
+  });
+
+  consolidated.forEach((item) => {
+    delete item._duplicate;
+  });
+  return consolidated;
+}
+
 export function analyzeFeedback(rawText) {
   const normalized = normalizeText(rawText);
   const segments = splitIntoSegments(normalized).flatMap((segment) => splitActionClauses(segment));
@@ -2329,8 +2537,13 @@ export function analyzeFeedback(rawText) {
       commands,
       files,
       isActionable: true,
+      _duplicate: buildDuplicateDescriptor(original, intents, category),
     });
   });
+
+  const consolidatedItems = consolidateDuplicateItems(items);
+  items.length = 0;
+  items.push(...consolidatedItems);
 
   const glossaryMap = new Map();
   items.forEach((item) => {

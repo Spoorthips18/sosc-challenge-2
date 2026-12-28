@@ -584,3 +584,51 @@ test('paraphrased modality keeps mandatory work urgent without upgrading optiona
   assert.equal(result.items[2].category, 'docs');
   assert.match(result.items[2].title, /documentation|README/i);
 });
+
+test('repeated requests for the same change consolidate into one actionable item', () => {
+  const result = analyzeFeedback(
+    'Please add a unit test for the empty-input edge case.\nCould you write a unit test for the empty input edge case?\nUpdate the README to document the new flag.\nPlease update the README to document the new flag.',
+  );
+  assert.equal(result.items.length, 2);
+  assert.deepEqual(
+    result.items.map((item) => item.category),
+    ['testing', 'docs'],
+  );
+
+  const [tests, docs] = result.items;
+  assert.match(tests.title, /unit test/i);
+  assert.match(tests.explanation, /repeated|combined/i);
+  assert.equal(tests.steps.length, 4);
+  assert.match(docs.title, /README/i);
+  assert.match(docs.explanation, /repeated|combined/i);
+  assert.equal(result.summary.total, 2);
+});
+
+test('paraphrased duplicates merge while stronger wording raises the consolidated priority', () => {
+  const result = analyzeFeedback(
+    'Please add a unit test for the empty-input edge case.\nAlso add a unit test for the empty-input edge case, this is not optional.\nFix the crash before merging.\nFix the crash.',
+  );
+  assert.equal(result.items.length, 2);
+
+  const [tests, crash] = result.items;
+  assert.equal(tests.category, 'testing');
+  assert.equal(tests.priority, 'high');
+  assert.match(tests.explanation, /repeated|combined/i);
+  assert.equal(crash.category, 'code');
+  assert.equal(crash.priority, 'high');
+  assert.match(crash.explanation, /repeated|combined/i);
+});
+
+test('similar but genuinely distinct requests are kept separate', () => {
+  const result = analyzeFeedback(
+    'Add a unit test for the empty-input edge case.\nAdd an integration test for the empty-input edge case.\nAdd a unit test for the negative-input edge case.\nUpdate the README installation section.\nUpdate the README API section.\nUpdate the CHANGELOG for the release.',
+  );
+  assert.equal(result.items.length, 6);
+  assert.deepEqual(
+    result.items.map((item) => item.category),
+    ['testing', 'testing', 'testing', 'docs', 'docs', 'docs'],
+  );
+  result.items.forEach((item) => {
+    assert.ok(!/repeated|combined/i.test(item.explanation));
+  });
+});
